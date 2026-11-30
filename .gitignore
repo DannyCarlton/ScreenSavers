@@ -1,0 +1,16 @@
+# Build output (binaries are published under GitHub Releases, not committed)
+build/
+*.o
+*.exe
+*.scr
+
+# Older version kept locally, not part of the repository
+v01/
+
+# Windows, macOS and sync-client clutter
+Thumbs.db
+desktop.ini
+.DS_Store
+*.lnk
+.sync_*.db*
+.owncloudsync.log

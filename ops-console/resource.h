@@ -1,0 +1,4 @@
+#define IDD_CONFIG 101
+#define IDC_THEME  1001
+#define IDC_SPEED  1002
+#define IDC_ALLMON 1003
