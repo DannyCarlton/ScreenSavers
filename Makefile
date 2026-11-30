@@ -4,6 +4,9 @@
 #   Windows (MSYS2, MINGW32 shell):   pacman -S make mingw-w64-i686-gcc   then   make CC=gcc WINDRES=windres
 #
 # Output goes to build/.  "make checksums" also writes build/SHA256SUMS.txt.
+#
+# "make web" rebuilds the browser version (docs/ops.wasm, docs/qterm.wasm) from the same C source.
+#   Needs clang with WebAssembly support:  sudo apt install clang lld wasi-libc libclang-rt-18-dev-wasm32
 
 CC      = i686-w64-mingw32-gcc
 WINDRES = i686-w64-mingw32-windres
@@ -28,10 +31,22 @@ $(OUT)/qterm-res.o: qterm/qterm.rc qterm/qresource.h qterm/qterm.manifest | $(OU
 $(OUT)/QTerm.scr: $(wildcard qterm/*.c qterm/*.h) $(OUT)/qterm-res.o
 	$(CC) $(CFLAGS) -o $@ qterm/qterm.c $(OUT)/qterm-res.o $(LIBS)
 
+WASMCC    = clang
+WASMFLAGS = --target=wasm32-wasi -O2 -flto -Iweb -nostartfiles -Wl,--no-entry -Wl,--strip-all \
+            -Wall -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable
+
+web: docs/ops.wasm docs/qterm.wasm
+
+docs/ops.wasm: web/ops_web.c web/gdiweb.h $(wildcard ops-console/*.c ops-console/*.h)
+	$(WASMCC) $(WASMFLAGS) -o $@ web/ops_web.c -lm
+
+docs/qterm.wasm: web/qterm_web.c web/gdiweb.h $(wildcard qterm/*.c qterm/*.h)
+	$(WASMCC) $(WASMFLAGS) -o $@ web/qterm_web.c -lm
+
 checksums: all
 	cd $(OUT) && sha256sum OpsConsole.scr QTerm.scr > SHA256SUMS.txt
 
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all checksums clean
+.PHONY: all web checksums clean

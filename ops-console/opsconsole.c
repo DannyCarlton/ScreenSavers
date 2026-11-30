@@ -17,7 +17,7 @@
 #include "mods_eng.h"
 #include "layout.h"
 
-#ifndef SHIM
+#if !defined(SHIM) && !defined(WEBGDI)
 #include "resource.h"
 
 /* ------------------------------------------------------------------ settings */

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Movie Console Screensavers - live demo</title>
+<meta name="description" content="Ops Console and QTerm Workstation running in the browser: movie-style command center and 1980s spy terminal displays. Everything shown is randomly generated.">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body.idle, body.idle * { cursor: none !important; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #panel {
+    position: fixed; top: 14px; right: 14px; z-index: 2; width: 270px;
+    background: rgba(4, 14, 26, 0.88); border: 1px solid #2a6db0; border-radius: 6px;
+    color: #cfe8ff; font: 13px/1.35 "Segoe UI", system-ui, sans-serif; padding: 12px 14px;
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.6); transition: opacity 0.6s;
+  }
+  body.idle #panel { opacity: 0; pointer-events: none; }
+  #panel h1 { font-size: 14px; margin: 0 0 8px; color: #fff; letter-spacing: 0.02em; }
+  #panel label { display: block; margin: 7px 0 2px; color: #9cc3e8; font-size: 12px; }
+  #panel select { width: 100%; padding: 4px; background: #08182a; color: #e6f2ff; border: 1px solid #2f5f8f; border-radius: 4px; font-size: 13px; }
+  #panel .row { display: flex; gap: 6px; margin-top: 10px; }
+  #panel button { flex: 1; padding: 6px 4px; background: #11375c; color: #fff; border: 1px solid #3c7fc0; border-radius: 4px; cursor: pointer; font-size: 12px; }
+  #panel button:hover { background: #1a4c7c; }
+  #panel .links { margin-top: 10px; font-size: 12px; }
+  #panel a { color: #8fd0ff; }
+  #panel .hint { margin-top: 8px; font-size: 11px; color: #7f9fbf; }
+  #msg { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: #7fbfff; font: 15px "Segoe UI", system-ui, sans-serif; z-index: 1; pointer-events: none; }
+  /* CRT scanlines for QTerm are drawn by the screensaver itself; this only softens the edges */
+  body.qterm canvas { filter: saturate(1.05); }
+</style>
+</head>
+<body>
+<canvas id="screen"></canvas>
+<div id="msg">Loading...</div>
+<div id="panel">
+  <h1>Movie Console Screensavers</h1>
+  <label for="saver">Screensaver</label>
+  <select id="saver">
+    <option value="ops">Ops Console</option>
+    <option value="qterm">QTerm Workstation</option>
+  </select>
+  <label for="group">Panels on this screen</label>
+  <select id="group"></select>
+  <label for="color">Color</label>
+  <select id="color"></select>
+  <label for="speed">Animation speed</label>
+  <select id="speed">
+    <option value="0">Slow</option>
+    <option value="1" selected>Normal</option>
+    <option value="2">Fast</option>
+  </select>
+  <div class="row">
+    <button id="full" title="Full screen (F)">Full screen</button>
+    <button id="another" title="Open another window with the next panel group, for a second monitor">Another monitor</button>
+  </div>
+  <div class="hint">For more monitors: click "Another monitor", drag the new window to that screen and press F. Each window shows a different panel group. Moving the mouse brings this menu back.</div>
+  <div class="links">
+    <a href="https://github.com/DannyCarlton/ScreenSavers/releases">Download for Windows</a> &middot;
+    <a href="https://github.com/DannyCarlton/ScreenSavers">Source on GitHub</a>
+  </div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

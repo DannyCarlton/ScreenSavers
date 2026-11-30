@@ -2,6 +2,8 @@
 
 Two Windows screensavers that fill your monitors with the busy, important-looking, completely meaningless displays you see in movie command centers and old spy films. Every number, map target, log line and dossier is randomly generated.
 
+**Live demo:** [dannycarlton.github.io/ScreenSavers](https://dannycarlton.github.io/ScreenSavers/) runs both in your browser, compiled to WebAssembly from the same C source.
+
 Both are small, self-contained `.scr` files (no installer, no dependencies), built as 32-bit Win32/GDI programs so they run on 32-bit and 64-bit Windows from XP through 11. Both detect multiple monitors and give each one a different set of panels, and both keep rearranging themselves so nothing sits in one place on the screen.
 
 ## Ops Console
@@ -19,6 +21,10 @@ A 1980s Unix-style spy-agency workstation in green or amber phosphor: tiled term
 ![QTerm Workstation in green phosphor](screenshots/qterm-green.png)
 
 More: [QTerm README](qterm/README.md)
+
+## Try it in a browser
+
+The [live demo](https://dannycarlton.github.io/ScreenSavers/) has a menu (it hides after a few seconds; move the mouse to bring it back) for choosing the screensaver, which panel group this screen shows, the colour and the speed, plus a full-screen button (or press F). For several monitors, the "Another monitor" button opens a new window with the next panel group; drag it to the other screen and press F. The settings are kept in the page address, so each monitor's window can be bookmarked.
 
 ## Download
 
@@ -60,6 +66,8 @@ make CC=gcc WINDRES=windres
 
 The screensavers are written to `build/`. `make checksums` also writes `build/SHA256SUMS.txt`.
 
+`make web` rebuilds the browser version in `docs/` (`ops.wasm`, `qterm.wasm`). It needs clang with WebAssembly support (`sudo apt install clang lld wasi-libc libclang-rt-18-dev-wasm32` on Ubuntu). The browser build compiles the unchanged screensaver code against `web/gdiweb.h`, which forwards each Windows drawing call to `docs/gdi.js` and an HTML canvas.
+
 Pushing a tag that starts with `v` (for example `v1.0`) runs the GitHub Actions workflow in `.github/workflows/build.yml`, which builds both screensavers and publishes them as a release.
 
 ## Repository layout
@@ -67,6 +75,8 @@ Pushing a tag that starts with `v` (for example `v1.0`) runs the GitHub Actions 
 ```
 ops-console/    Ops Console source (C, Win32 GDI) and its README
 qterm/          QTerm Workstation source and its README
+web/            browser build glue: GDI-to-canvas header and WebAssembly entry points
+docs/           the live demo served by GitHub Pages (page, canvas renderer, compiled .wasm)
 screenshots/    images used in the READMEs
 Makefile        builds both screensavers into build/
 .github/        GitHub Actions build and release workflow

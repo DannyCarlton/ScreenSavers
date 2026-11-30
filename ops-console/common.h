@@ -3,7 +3,9 @@
 #define OPS_COMMON_H
 
 #define WIN32_LEAN_AND_MEAN
-#ifdef SHIM
+#if defined(WEBGDI)
+#include "gdiweb.h"   /* browser build: web/gdiweb.h */
+#elif defined(SHIM)
 #include "test/gdishim.h"
 #else
 #ifndef _WIN32_WINNT

@@ -15,7 +15,7 @@
 #include "qmods_intel.h"
 #include "qlayout.h"
 
-#ifndef SHIM
+#if !defined(SHIM) && !defined(WEBGDI)
 #include "qresource.h"
 
 static const char *REGKEY = "Software\\QTermScreensaver";
