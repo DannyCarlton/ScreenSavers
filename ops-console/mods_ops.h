@@ -793,3 +793,533 @@ static void DrawBars(HDC h, Dash *d, RECT in)
         T(h, x, in.bottom - d->lhS, TH.dim, "%X", (i * 7 + 3) & 15);
     }
 }
+
+/* -------------------------------------------------------------- call trace */
+/* "Keep him talking": the phone number locks in digit by digit while three towers
+   narrow the search circle down to a street corner. Numbers use the 555-01xx range
+   reserved for fiction, so no real phone number is ever shown. */
+#define TR_TOW 9
+#define TR_DONE 16.0
+#define TR_DROP 21.0
+#define TR_CYCLE 24.0
+
+static void NewTrace(Dash *d)
+{
+    int i, j, k;
+    d->trT = 0;
+    d->trSeed = Rnd(&d->rng);
+    d->trDig[0] = 2 + Ri(&d->rng, 8); d->trDig[1] = Ri(&d->rng, 10); d->trDig[2] = Ri(&d->rng, 10);
+    d->trDig[3] = 5; d->trDig[4] = 5; d->trDig[5] = 5; d->trDig[6] = 0; d->trDig[7] = 1;
+    d->trDig[8] = Ri(&d->rng, 10); d->trDig[9] = Ri(&d->rng, 10);
+    for (i = 0; i < 10; i++) d->trOrd[i] = i;
+    for (i = 9; i > 0; i--) { j = Ri(&d->rng, i + 1); k = d->trOrd[i]; d->trOrd[i] = d->trOrd[j]; d->trOrd[j] = k; }
+    for (i = 0; i < TR_TOW; i++) { d->trTw[i][0] = 0.06 + Rf(&d->rng) * 0.88; d->trTw[i][1] = 0.08 + Rf(&d->rng) * 0.84; }
+    d->trTx = 0.25 + Rf(&d->rng) * 0.5;
+    d->trTy = 0.25 + Rf(&d->rng) * 0.5;
+    for (k = 0; k < 3; k++) {
+        double bd = 1e9;
+        int best = 0;
+        for (i = 0; i < TR_TOW; i++) {
+            double dx = d->trTw[i][0] - d->trTx, dy = d->trTw[i][1] - d->trTy, dd = dx * dx + dy * dy;
+            if ((k > 0 && d->trAct[0] == i) || (k > 1 && d->trAct[1] == i)) continue;
+            if (dd < bd) { bd = dd; best = i; }
+        }
+        d->trAct[k] = best;
+    }
+}
+
+static void UpdateTrace(Dash *d, double sdt)
+{
+    d->trT += sdt;
+    if (d->trT >= TR_CYCLE) NewTrace(d);
+}
+
+static void DrawTrace(HDC h, Dash *d, RECT in)
+{
+    static const char FMT[] = "+1 (ddd) ddd-dddd";
+    int w = in.right - in.left, big = w >= d->cwM * 34, cw = big ? d->cwM : d->cwS, lh = big ? d->lhM : d->lhS;
+    int top = in.top + lh + 6, bot = in.bottom - d->lhS - 4, mh = bot - top, i, k, sd, di = 0, x;
+    double t = d->trT, f = IMIN(1.0, t / TR_DONE), err = 1 - Smooth(f);
+    int done = t >= TR_DONE, dropped = t >= TR_DROP, locked = done ? 10 : (int)(f * 10.4);
+    int tx = in.left + (int)(d->trTx * w), ty = top + (int)(d->trTy * mh), blink = fmod(d->t, 0.8) < 0.5;
+    if (w < 60 || mh < 30) return;
+    /* number, digit by digit */
+    SelectObject(h, big ? d->fM : d->fS);
+    for (i = 0, x = in.left; FMT[i]; i++, x += cw) {
+        char c = FMT[i];
+        COLORREF col = TH.mid;
+        if (c == 'd') {
+            int slot = di++, isLocked = 0;
+            for (k = 0; k < locked; k++) if (d->trOrd[k] == slot) isLocked = 1;
+            c = (char)('0' + (isLocked ? d->trDig[slot] : Ri(&d->rng, 10)));
+            col = isLocked ? TH.hi : TH.dim;
+        }
+        SetTextColor(h, col);
+        TextOutA(h, x, in.top, &c, 1);
+    }
+    SelectObject(h, d->fS);
+    if (w > cw * 18 + d->cwS * 18) {
+        const char *st = dropped ? "CALL DROPPED" : done ? "TRACE COMPLETE" : "KEEP HIM TALKING";
+        TR(h, in.right, in.top + (lh - d->lhS) / 2, dropped ? TH.dim : done ? TH.accent : (blink ? TH.alert : TH.dim), st);
+    }
+    sd = SaveDC(h);
+    IntersectClipRect(h, in.left, top, in.right, bot);
+    Frame(h, in.left, top, in.right, bot, pGrid);
+    /* street map */
+    SelectObject(h, pGrid);
+    for (k = 0; k < 8; k++) {
+        unsigned hs = Hash3(k, 7, d->trSeed);
+        POINT p[24];
+        double c0 = 0.08 + (hs % 84) / 100.0, amp = ((hs >> 8) % 100 - 50) / 900.0, ph = ((hs >> 16) % 628) / 100.0, slope = ((int)((hs >> 4) % 40) - 20) / 250.0;
+        for (i = 0; i < 24; i++) {
+            double s = i / 23.0, v = c0 + amp * sin(s * 5 + ph) + slope * (s - 0.5);
+            if (k % 2) { p[i].x = in.left + (LONG)(s * w); p[i].y = top + (LONG)(v * mh); }
+            else { p[i].x = in.left + (LONG)(v * w); p[i].y = top + (LONG)(s * mh); }
+        }
+        Polyline(h, p, 24);
+    }
+    /* towers and their range rings */
+    for (i = 0; i < TR_TOW; i++) {
+        int px = in.left + (int)(d->trTw[i][0] * w), py = top + (int)(d->trTw[i][1] * mh), s = IMAX(4, d->lhS / 3);
+        int act = i == d->trAct[0] || i == d->trAct[1] || i == d->trAct[2];
+        SelectObject(h, act && !dropped ? pMid : pDim);
+        Line(h, px, py - s, px - s * 7 / 10, py + s * 6 / 10); LineTo(h, px + s * 7 / 10, py + s * 6 / 10); LineTo(h, px, py - s);
+        Line(h, px, py + s * 6 / 10, px, py + s * 3 / 2);
+        if (act && !dropped) {
+            double dist = sqrt((double)(px - tx) * (px - tx) + (double)(py - ty) * (py - ty));
+            int r = (int)(dist * (1 + err * 0.3 * sin(d->t * 1.3 + i)));
+            Circle(h, px, py, IMAX(4, r), pDim, NULL);
+        }
+    }
+    if (!dropped) {
+        int R = IMAX(IMAX(8, d->lhS), (int)(IMIN(w, mh) * 0.45 * err));
+        int ox = (int)(err * w * 0.12 * sin(d->trSeed % 7 + 1.0)), oy = (int)(err * mh * 0.12 * cos(d->trSeed % 5 + 1.0));
+        if (!done) Circle(h, tx + ox, ty + oy, R, pMid, NULL);
+        else {
+            SelectObject(h, blink ? pAlert : pMid);
+            Brackets(h, tx, ty, d->lhS, d->lhS / 2 + 2);
+            Line(h, tx - d->lhS / 2, ty, tx + d->lhS / 2, ty);
+            Line(h, tx, ty - d->lhS / 2, tx, ty + d->lhS / 2);
+            T(h, tx + d->lhS + 4, ty - d->lhS / 2, TH.accent, "LOCATED");
+        }
+    }
+    RestoreDC(h, sd);
+    SelectObject(h, d->fS);
+    if (dropped) T(h, in.left, in.bottom - d->lhS, TH.dim, "LINE OPEN  NO CARRIER");
+    else T(h, in.left, in.bottom - d->lhS, TH.mid, "TOWERS 3/%d  ERROR %5.0f M  CALL 00:%02d", TR_TOW, 12 + 3800 * err * err, IMIN(59, (int)t + 9));
+}
+
+/* ---------------------------------------------------------- thermal floor plan */
+/* A blueprint floor plan with a corridor down the middle and people (heat signatures)
+   walking from room to room through the doors. */
+#define TH_CY0 0.43
+#define TH_CY1 0.57
+
+static void HeatRoomBox(Dash *d, int room, double *x0, double *x1, double *y0, double *y1)
+{
+    int top = room < d->thN[0], r = top ? room : room - d->thN[0], row = top ? 0 : 1;
+    *x0 = d->thX[row][r] + 0.025; *x1 = d->thX[row][r + 1] - 0.025;
+    *y0 = top ? 0.05 : TH_CY1 + 0.05; *y1 = top ? TH_CY0 - 0.05 : 0.95;
+}
+
+static double HeatDoor(Dash *d, int room) { int top = room < d->thN[0]; return d->thDoor[top ? 0 : 1][top ? room : room - d->thN[0]]; }
+
+static void HeatPoint(Dash *d, int room, double *x, double *y)
+{
+    double x0, x1, y0, y1;
+    HeatRoomBox(d, room, &x0, &x1, &y0, &y1);
+    *x = x0 + Rf(&d->rng) * (x1 - x0);
+    *y = y0 + Rf(&d->rng) * (y1 - y0);
+}
+
+static void NewFloor(Dash *d)
+{
+    int row, i, n;
+    d->thSeed = Rnd(&d->rng);
+    d->thFloor = 2 + Ri(&d->rng, 9);
+    for (row = 0; row < 2; row++) {
+        n = d->thN[row] = 3 + Ri(&d->rng, 3);
+        d->thX[row][0] = 0;
+        for (i = 1; i < n; i++) d->thX[row][i] = (i + (Rf(&d->rng) - 0.5) * 0.5) / n;
+        d->thX[row][n] = 1;
+        for (i = 0; i < n; i++) {
+            double a = d->thX[row][i], b = d->thX[row][i + 1];
+            d->thDoor[row][i] = a + (b - a) * (0.3 + Rf(&d->rng) * 0.4);
+        }
+    }
+    for (i = 0; i < NHEAT; i++) {
+        Heat *p = &d->th[i];
+        p->room = Ri(&d->rng, d->thN[0] + d->thN[1]);
+        HeatPoint(d, p->room, &p->x, &p->y);
+        p->np = p->ip = 0;
+        p->wait = Rf(&d->rng) * 3;
+        p->temp = 36.4 + Rf(&d->rng) * 1.0;
+    }
+}
+
+static void UpdateThermal(Dash *d, double sdt)
+{
+    int i, nr = d->thN[0] + d->thN[1];
+    for (i = 0; i < NHEAT; i++) {
+        Heat *p = &d->th[i];
+        if (p->ip < p->np) {
+            double dx = p->px[p->ip] - p->x, dy = p->py[p->ip] - p->y, dd = sqrt(dx * dx + dy * dy), step = sdt * 0.09;
+            if (dd <= step) { p->x = p->px[p->ip]; p->y = p->py[p->ip]; p->ip++; }
+            else { p->x += dx / dd * step; p->y += dy / dd * step; }
+            continue;
+        }
+        p->wait -= sdt;
+        if (p->wait > 0) continue;
+        p->wait = 1.5 + Rf(&d->rng) * 4;
+        p->np = p->ip = 0;
+        if (Rf(&d->rng) < 0.4) {
+            int to = Ri(&d->rng, nr), fromTop = p->room < d->thN[0], toTop = to < d->thN[0];
+            double dfx = HeatDoor(d, p->room), dtx = HeatDoor(d, to), mid = (TH_CY0 + TH_CY1) / 2;
+            if (to == p->room) continue;
+            p->px[0] = dfx; p->py[0] = fromTop ? TH_CY0 - 0.03 : TH_CY1 + 0.03;
+            p->px[1] = dfx; p->py[1] = mid;
+            p->px[2] = dtx; p->py[2] = mid;
+            p->px[3] = dtx; p->py[3] = toTop ? TH_CY0 - 0.03 : TH_CY1 + 0.03;
+            HeatPoint(d, to, &p->px[4], &p->py[4]);
+            p->np = 5;
+            p->room = to;
+        } else {
+            HeatPoint(d, p->room, &p->px[0], &p->py[0]);
+            p->np = 1;
+        }
+    }
+}
+
+static void DrawThermal(HDC h, Dash *d, RECT in)
+{
+    int w = in.right - in.left, hh = in.bottom - in.top - d->lhS - 4, colW = d->cwS * 17;
+    int wide = w - colW > hh * 1.3, aw = wide ? w - colW : w, pw, ph, L, Tp, row, i, k, gap;
+    double dw = 0.045;
+    if (aw < 60 || hh < 40) return;
+    pw = IMIN(aw - 4, (int)(hh * 1.7));
+    ph = (int)(pw / 1.7);
+    L = in.left + (aw - pw) / 2;
+    Tp = in.top + (hh - ph) / 2;
+    gap = IMAX(2, d->lhS / 6);
+#define PX(v) (L + (int)((v) * pw))
+#define PY(v) (Tp + (int)((v) * ph))
+#define WALL(x0, y0, x1, y1) do { SelectObject(h, pDim); Line(h, PX(x0), PY(y0), PX(x1), PY(y1)); \
+        SelectObject(h, pGrid); if ((y0) == (y1)) Line(h, PX(x0), PY(y0) + gap, PX(x1), PY(y1) + gap); \
+        else Line(h, PX(x0) + gap, PY(y0), PX(x1) + gap, PY(y1)); } while (0)
+    /* outer shell, corridor ends left open */
+    WALL(0, 0, 1, 0); WALL(0, 1, 1, 1);
+    WALL(0, 0, 0, TH_CY0); WALL(0, TH_CY1, 0, 1);
+    WALL(1, 0, 1, TH_CY0); WALL(1, TH_CY1, 1, 1);
+    for (row = 0; row < 2; row++) {
+        double wy = row ? TH_CY1 : TH_CY0, ya = row ? TH_CY1 : 0, yb = row ? 1 : TH_CY0, cur = 0;
+        int n = d->thN[row];
+        for (i = 0; i < n; i++) {
+            double dx = d->thDoor[row][i];
+            WALL(cur, wy, dx - dw / 2, wy);
+            cur = dx + dw / 2;
+            if (i > 0) WALL(d->thX[row][i], ya, d->thX[row][i], yb);
+            /* furniture */
+            for (k = 0; k < 2; k++) {
+                unsigned hs = Hash3(row * 8 + i, k, d->thSeed);
+                double a = d->thX[row][i], b = d->thX[row][i + 1], half = (b - a) / 2, fx = a + k * half + 0.02 + (hs % 100) / 100.0 * IMAX(0.0, half - 0.1);
+                double fy = ya + 0.06 + ((hs >> 8) % 100) / 100.0 * (yb - ya - 0.2);
+                Frame(h, PX(fx), PY(fy), PX(fx + 0.06), PY(fy + 0.07), pGrid);
+            }
+            if (PX(d->thX[row][i + 1]) - PX(d->thX[row][i]) > d->cwS * 7) {
+                SelectObject(h, d->fS);
+                T(h, PX(d->thX[row][i]) + gap + 3, row ? PY(1) - d->lhS - gap - 2 : PY(0) + gap + 2, TH.dim, "RM %d%02d", d->thFloor, row * 10 + i + 1);
+            }
+        }
+        WALL(cur, wy, 1, wy);
+    }
+    /* heat signatures */
+    SelectObject(h, d->fS);
+    for (i = 0; i < NHEAT; i++) {
+        Heat *p = &d->th[i];
+        int x = PX(p->x), y = PY(p->y), r = IMAX(3, ph / 45), pulse = (int)(r * (2.2 + 0.4 * sin(d->t * 3 + i)));
+        Circle(h, x, y, pulse, pDim, NULL);
+        Circle(h, x, y, r, pAlert, NULL);
+        Box(h, x - 1, y - 1, x + 2, y + 2, bAlert);
+        if (ph > d->lhS * 12) T(h, x + pulse + 2, y - d->lhS / 2, TH.mid, "H%d", i + 1);
+    }
+#undef WALL
+#undef PX
+#undef PY
+    if (wide) {
+        int x = in.right - colW + d->cwS, y = in.top + 2;
+        SelectObject(h, pGrid);
+        Line(h, in.right - colW, in.top, in.right - colW, in.bottom - d->lhS - 4);
+        T(h, x, y, TH.hi, "SIG  ROOM  TEMP"); y += d->lhS + 4;
+        for (i = 0; i < NHEAT && y + d->lhS < in.bottom - d->lhS - 4; i++, y += d->lhS + 2) {
+            Heat *p = &d->th[i];
+            int top = p->room < d->thN[0];
+            if (p->ip < p->np && p->np > 1) T(h, x, y, TH.mid, "H%d   HALL  %4.1fC", i + 1, p->temp);
+            else T(h, x, y, TH.mid, "H%d   %d%02d   %4.1fC", i + 1, d->thFloor, (top ? 0 : 10) + (top ? p->room : p->room - d->thN[0]) + 1, p->temp);
+        }
+    }
+    T(h, in.left, in.bottom - d->lhS, TH.mid, "SIGNATURES %d  FLOOR %d  AMBIENT %4.1fC", NHEAT, d->thFloor, 21.2 + 0.3 * sin(d->t * 0.2));
+}
+
+/* ------------------------------------------------------------ ground track */
+/* Mission-control style flat map with satellite ground tracks and a GO / NO-GO poll. */
+#define OB_N 3
+static const char *OB_POS[] = { "FLIGHT", "RETRO", "FIDO", "GUIDANCE", "SURGEON", "EECOM", "GNC", "TELMU",
+                                "CONTROL", "PROCEDURES", "INCO", "FAO", "NETWORK", "RECOVERY" };
+#define NOBPOS ((int)(sizeof OB_POS / sizeof *OB_POS))
+#define OB_POLL0 2.0
+#define OB_STEP 1.1
+#define OB_CYCLE (OB_POLL0 + NOBPOS * OB_STEP + 14.0)
+
+static void InitOrbit(Dash *d)
+{
+    int k;
+    for (k = 0; k < OB_N; k++) {
+        d->obInc[k] = (28 + Rf(&d->rng) * 55) * D2R;
+        d->obPh[k] = Rf(&d->rng) * 2 * PI;
+        d->obLon0[k] = Rf(&d->rng) * 360 - 180;
+        d->obSpd[k] = 0.16 + Rf(&d->rng) * 0.1;
+    }
+    d->obPoll = 0;
+}
+
+static void UpdateOrbit(Dash *d, double sdt)
+{
+    d->obT += sdt;
+    d->obPT += sdt;
+    if (d->obPT >= OB_CYCLE) { d->obPT = 0; d->obPoll++; }
+}
+
+static void OrbitLL(Dash *d, int k, double u, double *lat, double *lon)
+{
+    double i = d->obInc[k];
+    *lat = asin(sin(i) * sin(u)) / D2R;
+    *lon = WrapDeg(d->obLon0[k] + atan2(cos(i) * sin(u), cos(u)) / D2R - 22.5 * u / (2 * PI));
+}
+
+static void DrawOrbit(HDC h, Dash *d, RECT in)
+{
+    int w = in.right - in.left, hh = in.bottom - in.top, colW = d->cwS * 20, wide = w - colW > hh * 1.5;
+    int aw = wide ? w - colW : w, ah = hh - d->lhS - 4, mw, mh, L, Tp, c, i, k, sd;
+    POINT pts[200];
+    if (aw < 80 || ah < 40) return;
+    mw = IMIN(aw, ah * 2); mh = mw / 2; L = in.left + (aw - mw) / 2; Tp = in.top + (ah - mh) / 2;
+#define MX(lon) (L + (int)(((lon) + 180) / 360.0 * mw))
+#define MY(lat) (Tp + (int)((90 - (lat)) / 180.0 * mh))
+    sd = SaveDC(h);
+    IntersectClipRect(h, L, Tp, L + mw + 1, Tp + mh + 1);
+    SelectObject(h, pGrid);
+    for (k = -150; k <= 180; k += 30) Line(h, MX(k), Tp, MX(k), Tp + mh);
+    for (k = -60; k <= 60; k += 30) Line(h, L, MY(k), L + mw, MY(k));
+    Frame(h, L, Tp, L + mw + 1, Tp + mh + 1, pDim);
+    SelectObject(h, pDim);
+    for (c = 0; c < NCOAST; c++) {
+        const CoastPoly *cp = &COAST[c];
+        int n = 0, segs = cp->closed ? cp->n + 1 : cp->n;
+        double plon = 0;
+        for (i = 0; i < segs; i++) {
+            double lon = cp->p[i % cp->n][0], lat = cp->p[i % cp->n][1];
+            if (n && fabs(lon - plon) > 180) { if (n > 1) Polyline(h, pts, n); n = 0; }
+            pts[n].x = MX(lon); pts[n].y = MY(lat); n++;
+            plon = lon;
+            if (n == 200) { Polyline(h, pts, n); pts[0] = pts[n - 1]; n = 1; }
+        }
+        if (n > 1) Polyline(h, pts, n);
+    }
+    /* ground tracks: past solid, next pass faint */
+    SelectObject(h, d->fS);
+    for (k = 0; k < OB_N; k++) {
+        double u0 = d->obPh[k] + d->obSpd[k] * d->obT, lat, lon, plon = 0;
+        int pass;
+        for (pass = 0; pass < 2; pass++) {
+            int n = 0;
+            SelectObject(h, pass ? pGrid : pDim);
+            for (i = 0; i <= 160; i++) {
+                double u = pass ? u0 + i / 160.0 * PI : u0 - (160 - i) / 160.0 * 2.4 * PI;
+                OrbitLL(d, k, u, &lat, &lon);
+                if (n && fabs(lon - plon) > 180) { if (n > 1) Polyline(h, pts, n); n = 0; }
+                pts[n].x = MX(lon); pts[n].y = MY(lat); n++;
+                plon = lon;
+            }
+            if (n > 1) Polyline(h, pts, n);
+        }
+        OrbitLL(d, k, u0, &lat, &lon);
+        {
+            int x = MX(lon), y = MY(lat), s = IMAX(3, d->lhS / 4);
+            int rx = (int)(16.0 / 360 * mw / IMAX(0.35, cos(lat * D2R))), ry = (int)(16.0 / 180 * mh);
+            SelectObject(h, GetStockObject(NULL_BRUSH));
+            SelectObject(h, k == 0 ? pMid : pDim);
+            Ellipse(h, x - rx, y - ry, x + rx, y + ry);
+            Frame(h, x - s, y - s, x + s + 1, y + s + 1, pHi);
+            T(h, x + s + 3, y - d->lhS - 1, k == 0 ? TH.hi : TH.mid, "SAT-%d", k + 1);
+        }
+    }
+    RestoreDC(h, sd);
+#undef MX
+#undef MY
+    {
+        double lat, lon;
+        OrbitLL(d, 0, d->obPh[0] + d->obSpd[0] * d->obT, &lat, &lon);
+        T(h, in.left, in.bottom - d->lhS, TH.mid, "SAT-1  LAT %+05.1f  LON %+06.1f  ALT %3d KM", lat, lon, 405 + (int)(8 * sin(d->obT * 0.3)));
+    }
+    if (wide) {
+        int x = in.right - colW + d->cwS * 2, y = in.top + 2, lh = d->lhS + 2, n = (int)((d->obPT - OB_POLL0) / OB_STEP);
+        double tleft = OB_CYCLE - d->obPT;
+        SelectObject(h, pGrid);
+        Line(h, in.right - colW + d->cwS / 2, in.top, in.right - colW + d->cwS / 2, in.bottom);
+        if (n < NOBPOS) T(h, x, y, fmod(d->t, 0.8) < 0.5 ? TH.hi : TH.dim, "GO / NO-GO POLL");
+        else T(h, x, y, TH.accent, "ALL STATIONS GO");
+        y += lh + 2;
+        for (i = 0; i < NOBPOS && y + lh * 2 < in.bottom; i++, y += lh) {
+            int go = i < n;
+            T(h, x, y, go ? TH.mid : TH.dim, "%-11s %s", OB_POS[i], go ? "GO" : (i == n ? "..." : "--"));
+        }
+        if (n >= NOBPOS && y + lh <= in.bottom) T(h, x, y + 2, TH.hi, "T-00:00:%02d", IMAX(0, (int)tleft - 2));
+    }
+}
+
+/* ------------------------------------------------------------- storm radar */
+/* Weather radar drawn as contour lines (no filled colour), with a hook-echo supercell,
+   storm-track arrows and a rotation marker. */
+#define ST_N 8
+#define ST_G 44
+
+static void NewStormCell(Dash *d, int k, int anywhere)
+{
+    double a = anywhere ? Rf(&d->rng) * 2 * PI : PI * 1.25 + (Rf(&d->rng) - 0.5) * 1.4, r = anywhere ? Rf(&d->rng) * 0.8 : 0.95;
+    d->stCx[k] = cos(a) * r;
+    d->stCy[k] = sin(a) * r;
+    d->stA[k] = 0.35 + Rf(&d->rng) * 0.45;
+    d->stS[k] = 0.07 + Rf(&d->rng) * 0.1;
+    d->stId[k] = Ri(&d->rng, 26) * 10 + Ri(&d->rng, 10);
+}
+
+static void InitStorm(Dash *d)
+{
+    int k;
+    double a = (30 + Rf(&d->rng) * 40) * D2R;
+    d->stVx = cos(a) * 0.022;
+    d->stVy = sin(a) * 0.022;
+    for (k = 0; k < ST_N; k++) NewStormCell(d, k, 1);
+    for (k = 2; k < ST_N; k++) {
+        /* a squall band trailing the main cells */
+        double off = (k - 4.5) * 0.13;
+        d->stCx[k] = d->stCx[1] - d->stVy / 0.022 * off; d->stCy[k] = d->stCy[1] + d->stVx / 0.022 * off;
+    }
+    d->stA[0] = 1.0; d->stS[0] = 0.2; d->stA[1] = 0.8; d->stS[1] = 0.15;
+}
+
+static void UpdateStorm(Dash *d, double sdt)
+{
+    int k;
+    d->stSweep = fmod(d->stSweep + sdt * 50, 360.0);
+    for (k = 0; k < ST_N; k++) {
+        d->stCx[k] += (d->stVx + 0.004 * sin(d->t * 0.1 + k)) * sdt;
+        d->stCy[k] += d->stVy * sdt;
+        if (d->stCx[k] * d->stCx[k] + d->stCy[k] * d->stCy[k] > 1.25) {
+            NewStormCell(d, k, 0);
+            d->stCx[k] = -d->stVx / 0.022 * 0.95; d->stCy[k] = -d->stVy / 0.022 * 0.95;
+            if (k == 0) { d->stA[0] = 1.0; d->stS[0] = 0.2; }
+        }
+    }
+}
+
+static double StormVal(Dash *d, double x, double y)
+{
+    double v = 0, ux = d->stVx / 0.022, uy = d->stVy / 0.022;
+    int k;
+    for (k = 0; k < ST_N; k++) {
+        double dx = x - d->stCx[k], dy = y - d->stCy[k], s2 = d->stS[k] * d->stS[k];
+        v += d->stA[k] * exp(-(dx * dx + dy * dy) / s2);
+        if (k == 0) {
+            /* forward-flank lobe, plus a hook curling round the rear flank */
+            double s = d->stS[0], fx = d->stCx[0] + ux * s * 0.4 + uy * s * 1.3, fy = d->stCy[0] + uy * s * 0.4 - ux * s * 1.3;
+            int q;
+            dx = x - fx; dy = y - fy; v += 0.6 * exp(-(dx * dx + dy * dy) / (s2 * 1.4));
+            for (q = 0; q < 5; q++) {
+                double a = (100 + q * 38) * D2R, hr = s * (1.05 - q * 0.08);
+                double hx = d->stCx[0] + (-ux * cos(a) + uy * sin(a)) * hr, hy = d->stCy[0] + (-uy * cos(a) - ux * sin(a)) * hr;
+                dx = x - hx; dy = y - hy; v += (0.55 - q * 0.07) * exp(-(dx * dx + dy * dy) / (s2 * 0.06));
+            }
+        }
+    }
+    if (v > 0.12) v += 0.09 * sin(x * 23 + y * 9 + d->t * 0.05) * sin(y * 19 - x * 13);
+    return v;
+}
+
+static void DrawStorm(HDC h, Dash *d, RECT in)
+{
+    static double g[ST_G + 1][ST_G + 1];
+    static const double LV[3] = { 0.22, 0.5, 1.0 };
+    int w = in.right - in.left, hh = in.bottom - in.top - d->lhS - 2, rad = IMIN(w, hh) / 2 - 4, cx = in.left + w / 2, cy = in.top + hh / 2 + 2;
+    int i, j, k, lv, sd;
+    double cell = 2.0 / ST_G;
+    if (rad < 20) return;
+    for (k = 1; k <= 4; k++) Circle(h, cx, cy, rad * k / 4, k == 4 ? pDim : pGrid, NULL);
+    SelectObject(h, pGrid);
+    for (k = 0; k < 12; k++) {
+        double a = k * 30 * D2R;
+        Line(h, cx + (int)(sin(a) * rad * 0.94), cy - (int)(cos(a) * rad * 0.94), cx + (int)(sin(a) * rad), cy - (int)(cos(a) * rad));
+    }
+    for (j = 0; j <= ST_G; j++) for (i = 0; i <= ST_G; i++) g[j][i] = StormVal(d, -1 + i * cell, -1 + j * cell);
+    sd = SaveDC(h);
+    for (lv = 0; lv < 3; lv++) {
+        SelectObject(h, lv == 0 ? pDim : lv == 1 ? pMid : pAlert);
+        for (j = 0; j < ST_G; j++)
+            for (i = 0; i < ST_G; i++) {
+                double x0 = -1 + i * cell, y0 = -1 + j * cell, L = LV[lv], e[4][2], v[4];
+                int c = 0, n = 0, q;
+                if ((x0 + cell / 2) * (x0 + cell / 2) + (y0 + cell / 2) * (y0 + cell / 2) > 0.98) continue;
+                v[0] = g[j][i]; v[1] = g[j][i + 1]; v[2] = g[j + 1][i + 1]; v[3] = g[j + 1][i];
+                for (q = 0; q < 4; q++) if (v[q] > L) c |= 1 << q;
+                if (c == 0 || c == 15) continue;
+                for (q = 0; q < 4; q++) {
+                    int a = q, b = (q + 1) % 4;
+                    if ((v[a] > L) != (v[b] > L)) {
+                        double tt = (L - v[a]) / (v[b] - v[a]);
+                        double ax = q == 1 || q == 2 ? 1 : 0, ay = q >= 2 ? 1 : 0;
+                        double bx = b == 1 || b == 2 ? 1 : 0, by = b >= 2 ? 1 : 0;
+                        e[n][0] = x0 + (ax + (bx - ax) * tt) * cell;
+                        e[n][1] = y0 + (ay + (by - ay) * tt) * cell;
+                        n++;
+                    }
+                }
+                for (q = 0; q + 1 < n; q += 2)
+                    Line(h, cx + (int)(e[q][0] * rad), cy + (int)(e[q][1] * rad), cx + (int)(e[q + 1][0] * rad), cy + (int)(e[q + 1][1] * rad));
+            }
+    }
+    RestoreDC(h, sd);
+    /* sweep */
+    for (k = 0; k < 6; k++) {
+        double a = (d->stSweep - (5 - k) * 3) * D2R;
+        SelectObject(h, k == 5 ? pMid : pRamp[2 + k]);
+        Line(h, cx, cy, cx + (int)(sin(a) * rad), cy - (int)(cos(a) * rad));
+    }
+    /* track arrows for the two strongest cells */
+    SelectObject(h, d->fS);
+    for (k = 0; k < 2; k++) {
+        int x = cx + (int)(d->stCx[k] * rad), y = cy + (int)(d->stCy[k] * rad), s;
+        double ux = d->stVx / 0.022, uy = d->stVy / 0.022;
+        if (d->stCx[k] * d->stCx[k] + d->stCy[k] * d->stCy[k] > 0.8) continue;
+        if (k == 1 && fabs(d->stCx[1] - d->stCx[0]) * rad < d->cwS * 10 && fabs(d->stCy[1] - d->stCy[0]) * rad < d->lhS * 2) continue;
+        SelectObject(h, pDim);
+        Line(h, x, y, x + (int)(ux * rad * 0.3), y + (int)(uy * rad * 0.3));
+        for (s = 1; s <= 3; s++) {
+            int tx = x + (int)(ux * rad * 0.1 * s), ty = y + (int)(uy * rad * 0.1 * s);
+            Line(h, tx - (int)(uy * 4), ty + (int)(ux * 4), tx + (int)(uy * 4), ty - (int)(ux * 4));
+        }
+        T(h, x + 8, y + 4, TH.mid, "%c%d %dKT", 'A' + d->stId[k] / 10, d->stId[k] % 10, 24 + (int)(d->stA[k] * 12));
+        if (k == 0) {
+            int hx = cx + (int)((d->stCx[0] - ux * d->stS[0] * 0.6 - uy * d->stS[0] * 0.9) * rad);
+            int hy = cy + (int)((d->stCy[0] - uy * d->stS[0] * 0.6 + ux * d->stS[0] * 0.9) * rad);
+            int blink = fmod(d->t, 0.9) < 0.55;
+            Circle(h, hx, hy, IMAX(5, d->lhS / 2), blink ? pAlert : pDim, NULL);
+            if (blink) T(h, hx - d->cwS * 9, hy + d->lhS / 2 + 2, TH.alert, "ROTATION");
+        }
+    }
+    T(h, in.left, in.bottom - d->lhS, TH.mid, "RNG 230 KM  TILT 0.5");
+    {
+        char b[24];
+        _snprintf(b, sizeof b, "AZ %03d", (int)d->stSweep); b[23] = 0;
+        TR(h, in.right, in.bottom - d->lhS, TH.mid, b);
+    }
+}

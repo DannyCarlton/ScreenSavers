@@ -1,81 +1,281 @@
-/* Lab / biometric panels: brain scan, particle cloud, DNA, vitals, fingerprint, data table, spectrogram */
+/* Lab / biometric panels: body scan, particle cloud, DNA, vitals, fingerprint, data table, spectrogram */
 
-/* ------------------------------------------------------------------- brain */
-#define BRW 96
-#define BRH 112
-static float g_brBase[4][BRW * BRH]; /* static tissue value per slice; -1 outside, -2 ventricle */
-static int g_brInit;
+/* -------------------------------------------------------------------- body */
+/* Full-body wireframe: scans head to foot, flags a foreign implant, zooms in on it, then
+   pulls back for the next subject. Thin lines only, no filled areas, so the panel stays
+   dark at night. Body units: feet at y = 0, top of head at y = 1, +x = subject's left. */
+#define BDR 24        /* points per cross-section ring */
+#define BDMAXR 180
+#define BDMAXC 8
+#define BD_SCAN 6.0   /* scan line runs head to foot */
+#define BD_ZIN0 8.0   /* zoom in starts */
+#define BD_ZIN1 11.0  /* fully zoomed */
+#define BD_ZOUT0 17.0 /* zoom out starts */
+#define BD_CYCLE 20.0
+#define BD_ZMAX 11.0
 
-static void InitBrainBase(void)
+typedef struct { float x, y, z, rx, rz; } BCtl;
+static const BCtl BD_HEAD[] = {
+    {0,.862f,0,.026f,.03f}, {0,.882f,.004f,.044f,.054f}, {0,.91f,.006f,.055f,.064f}, {0,.94f,.004f,.057f,.066f},
+    {0,.968f,0,.05f,.059f}, {0,.988f,-.004f,.033f,.04f}, {0,.999f,-.004f,.008f,.009f} };
+static const BCtl BD_TORSO[] = {
+    {0,.845f,0,.028f,.03f}, {0,.822f,0,.1f,.05f}, {0,.805f,0,.135f,.062f}, {0,.765f,.006f,.126f,.074f},
+    {0,.715f,.008f,.112f,.074f}, {0,.66f,.004f,.094f,.064f}, {0,.605f,0,.098f,.065f}, {0,.55f,-.004f,.114f,.072f},
+    {0,.505f,0,.098f,.064f} };
+static const BCtl BD_ARM[] = {
+    {.148f,.808f,0,.04f,.042f}, {.165f,.725f,-.004f,.036f,.037f}, {.177f,.645f,-.01f,.03f,.032f},
+    {.186f,.56f,-.002f,.027f,.028f}, {.191f,.48f,.004f,.021f,.022f}, {.193f,.44f,.008f,.026f,.013f},
+    {.191f,.4f,.01f,.016f,.009f}, {.188f,.385f,.01f,.006f,.004f} };
+static const BCtl BD_LEG[] = {
+    {.058f,.5f,0,.058f,.062f}, {.064f,.41f,.002f,.052f,.055f}, {.069f,.29f,.006f,.04f,.044f},
+    {.071f,.17f,-.004f,.036f,.042f}, {.072f,.06f,-.004f,.026f,.03f}, {.072f,.028f,.012f,.032f,.05f},
+    {.072f,.006f,.03f,.034f,.068f} };
+static const struct { const BCtl *c; int n, mirror; } BD_PARTS[] = {
+    { BD_HEAD, (int)(sizeof BD_HEAD / sizeof *BD_HEAD), 0 },
+    { BD_TORSO, (int)(sizeof BD_TORSO / sizeof *BD_TORSO), 0 },
+    { BD_ARM, (int)(sizeof BD_ARM / sizeof *BD_ARM), 0 },
+    { BD_ARM, (int)(sizeof BD_ARM / sizeof *BD_ARM), 1 },
+    { BD_LEG, (int)(sizeof BD_LEG / sizeof *BD_LEG), 0 },
+    { BD_LEG, (int)(sizeof BD_LEG / sizeof *BD_LEG), 1 } };
+#define NBDPARTS ((int)(sizeof BD_PARTS / sizeof *BD_PARTS))
+
+typedef struct { float x, y, z; const char *name; } BLoc;
+static const BLoc BD_LOC[] = {
+    { 0.f, .872f, -.024f, "C1 VERTEBRA" },
+    { .052f, .925f, -.012f, "L. TEMPORAL" },
+    { 0.f, .93f, .05f, "NASAL CAVITY" },
+    { .03f, .735f, .03f, "CARDIAC WALL" },
+    { 0.f, .62f, -.05f, "L3 VERTEBRA" },
+    { .184f, .55f, 0.f, "L. FOREARM" },
+    { -.066f, .4f, 0.f, "R. FEMUR" },
+    { -.03f, .9f, .0f, "R. CORTEX" },
+};
+#define NBDLOC ((int)(sizeof BD_LOC / sizeof *BD_LOC))
+
+static BCtl g_bdRing[BDMAXR];
+static int g_bdC0[BDMAXC], g_bdCN[BDMAXC], g_bdNC, g_bdNR, g_bdInit;
+
+static void InitBodyMesh(void)
 {
-    int sl, i, j;
-    for (sl = 0; sl < 4; sl++)
-        for (j = 0; j < BRH; j++)
-            for (i = 0; i < BRW; i++) {
-                double u = (i + 0.5) / BRW * 2 - 1, v = (j + 0.5) / BRH * 2 - 1, val;
-                double ang = atan2(v, u);
-                double rr = sqrt((u / 0.86) * (u / 0.86) + (v / 0.97) * (v / 0.97)) /
-                            (1 + 0.035 * sin(ang * 15 + sl * 1.7) - 0.06 * (v < -0.6 ? (v + 0.6) * 2 : 0));
-                float *o = &g_brBase[sl][j * BRW + i];
-                if (rr >= 1 || (fabs(u) < 0.022 && v < 0.05 - 0.1 * sl)) { *o = -1; continue; }
-                if (((u - 0.13) * (u - 0.13) / 0.006 + v * v / 0.07 < 1) || ((u + 0.13) * (u + 0.13) / 0.006 + v * v / 0.07 < 1)) { *o = -2; continue; }
-                val = 0.26 + 0.1 * sin(u * 9 + v * 7 + sl) * cos(v * 11 - u * 5) + 0.04 * sin(u * 31 + v * 23);
-                if (rr > 0.86) val += 0.12;
-                *o = (float)val;
+    int p, k, s;
+    for (p = 0; p < NBDPARTS && g_bdNC < BDMAXC; p++) {
+        const BCtl *c = BD_PARTS[p].c;
+        int n = BD_PARTS[p].n;
+        float sx = BD_PARTS[p].mirror ? -1.f : 1.f;
+        g_bdC0[g_bdNC] = g_bdNR;
+        for (k = 0; k < n; k++) {
+            const BCtl *a = &c[k], *b = k == n - 1 ? a : &c[k + 1];
+            int steps = k == n - 1 ? 1 : IMAX(1, (int)(fabs(a->y - b->y) / 0.02 + 0.5));
+            for (s = 0; s < steps && g_bdNR < BDMAXR; s++) {
+                float f = (float)s / steps;
+                BCtl *o = &g_bdRing[g_bdNR++];
+                o->x = sx * (a->x + (b->x - a->x) * f);
+                o->y = a->y + (b->y - a->y) * f;
+                o->z = a->z + (b->z - a->z) * f;
+                o->rx = a->rx + (b->rx - a->rx) * f;
+                o->rz = a->rz + (b->rz - a->rz) * f;
             }
-    g_brInit = 1;
+        }
+        g_bdCN[g_bdNC] = g_bdNR - g_bdC0[g_bdNC];
+        g_bdNC++;
+    }
+    g_bdInit = 1;
 }
 
-static void DrawBrain(HDC h, Dash *d, RECT in)
+static void NewBodyCycle(Dash *d)
 {
-    static DWORD buf[BRW * BRH];
-    static DWORD bar[256];
-    int w = in.right - in.left, hh = in.bottom - in.top - d->lhS * 4 - 4, n, sl, i, j, b, sz, gap;
-    DWORD bgp = Px(TH.panel);
-    if (hh < 30) return;
-    if (!g_brInit) InitBrainBase();
-    n = (int)(w / (hh * 0.9));
-    if (n < 1) n = 1;
-    if (n > 4) n = 4;
-    sz = IMIN(hh, (int)(w / n / 0.9));
-    gap = (w - (int)(sz * 0.86) * n) / (n + 1);
-    SelectObject(h, d->fS);
-    for (sl = 0; sl < n; sl++) {
-        double t = d->t, peak = 0, bx_[4], by_[4], ba[4];
-        int bx = in.left + gap + sl * ((int)(sz * 0.86) + gap), bw = (int)(sz * 0.86), by = in.top + (hh - sz) / 2;
-        const float *base = g_brBase[sl];
-        for (b = 0; b < 4; b++) {
-            bx_[b] = 0.5 * sin(t * 0.21 + b * 2.1 + sl * 0.9);
-            by_[b] = 0.55 * cos(t * 0.17 + b * 1.7 + sl * 0.5);
-            ba[b] = 0.62 * (0.55 + 0.45 * sin(t * 1.3 + b * 2 + sl));
-        }
-        for (j = 0; j < BRH; j++) {
-            double v = (j + 0.5) / BRH * 2 - 1;
-            for (i = 0; i < BRW; i++) {
-                double u = (i + 0.5) / BRW * 2 - 1, val = base[j * BRW + i];
-                if (val == -1) { buf[j * BRW + i] = bgp; continue; }
-                if (val == -2) { buf[j * BRW + i] = g_fpal[10]; continue; }
-                for (b = 0; b < 4; b++) {
-                    double dx = u - bx_[b], dy = v - by_[b], d2 = dx * dx + dy * dy;
-                    if (d2 < 0.5) val += ba[b] * exp(-d2 / 0.07);
-                }
-                if (val > peak) peak = val;
-                buf[j * BRW + i] = g_fpal[(int)(CLAMP01(val) * 255)];
-            }
-        }
-        Blit(h, buf, BRW, BRH, bx, by, bw, sz);
-        SelectObject(h, pDim);
-        Line(h, bx, by + sz / 2, bx + bw, by + sz / 2);
-        Line(h, bx + bw / 2, by, bx + bw / 2, by + sz);
-        Frame(h, bx - 2, by - 2, bx + bw + 2, by + sz + 2, pGrid);
-        T(h, bx, by + sz + 4, TH.hi, "AXIAL Z%+03d", -24 + sl * 16 + (d->brSubj % 5));
-        T(h, bx, by + sz + 4 + d->lhS, peak > 1.0 ? TH.alert : TH.mid, "PEAK %4.2f", peak);
-    }
-    for (i = 0; i < 256; i++) bar[i] = g_fpal[i];
+    int old = d->bdLoc;
+    d->bdT = 0;
+    d->bdFound = 0;
+    do d->bdLoc = Ri(&d->rng, NBDLOC); while (d->bdLoc == old && NBDLOC > 1);
+    d->brSubj = Ri(&d->rng, 9000) + 1000;
+    d->bdBuild = 0.9 + Rf(&d->rng) * 0.22;
+    d->bdSize = 14 + Rf(&d->rng) * 12;
+    d->bdGhz = 1.2 + Rf(&d->rng) * 4;
+    d->bdAng = Rf(&d->rng) * PI;
+    d->bdTend = 4 + Ri(&d->rng, 4);
+}
+
+static void UpdateBody(Dash *d, double sdt)
+{
+    double t, stop;
+    d->bdT += sdt;
+    if (d->bdT >= BD_CYCLE) NewBodyCycle(d);
+    t = d->bdT;
+    stop = t < BD_SCAN ? 0 : t < BD_ZOUT0 ? Smooth((t - BD_SCAN) / 2) : 1 - Smooth((t - BD_ZOUT0) / 2.5);
+    d->bdRot += sdt * 0.5 * (1 - stop);
+    if (!d->bdFound && t < BD_SCAN && 1.02 - t / BD_SCAN * 1.05 < BD_LOC[d->bdLoc].y) d->bdFound = 1;
+}
+
+static void DrawBody(HDC h, Dash *d, RECT in)
+{
+    static POINT pt[BDMAXR][BDR + 1];
+    static float pz[BDMAXR][BDR + 1];
+    static POINT run[BDMAXR + BDR + 2];
+    int w = in.right - in.left, hh = in.bottom - in.top, colW = d->cwS * 25, wide, fr, ab, i, k, c, n, pass, sd;
+    double t = d->bdT, e, Z, P, S, cx, cy, bf = d->bdBuild, ca = cos(d->bdRot), sa = sin(d->bdRot);
+    double ct = cos(0.24), st = sin(0.24), fx, fy, ix, iy, scanY = 1.02 - t / BD_SCAN * 1.05, sz;
+    const BLoc *L = &BD_LOC[d->bdLoc];
+    int blink = fmod(d->t, 0.8) < 0.5, scanning = t < BD_SCAN;
+    if (w < 40 || hh < 40) return;
+    if (!g_bdInit) InitBodyMesh();
+    wide = w > hh * 1.15 && w - colW > hh * 0.45;
+    fr = wide ? in.right - colW : in.right;
+    ab = wide ? in.bottom : in.bottom - d->lhS * 2 - 4;
+    if (ab - in.top < 30) return;
+    e = t < BD_ZIN0 ? 0 : t < BD_ZIN1 ? Smooth((t - BD_ZIN0) / (BD_ZIN1 - BD_ZIN0)) : t < BD_ZOUT0 ? 1 : 1 - Smooth((t - BD_ZOUT0) / (BD_CYCLE - BD_ZOUT0));
+    Z = exp(log(BD_ZMAX) * e);
+    P = 1 - (1 - e) / Z; /* pan so the implant slides smoothly to the centre while zooming */
+    S = (ab - in.top) * 0.9;
+    cx = (in.left + fr) / 2.0;
+    cy = (in.top + ab) / 2.0;
+#define BDPROJ(X, Y, Z_, SX, SY, ZR) do { double xr_ = (X) * bf * ca + (Z_) * bf * sa, zr_ = -(X) * bf * sa + (Z_) * bf * ca; \
+        double ys_ = ((Y) - 0.5) * ct - zr_ * st; (SX) = cx + xr_ * S * Z; (SY) = cy - ys_ * S * Z; (ZR) = zr_; } while (0)
     {
-        int y = in.bottom - d->lhS / 2 - 2, bw = IMIN(w / 3, d->cwS * 30);
-        Blit(h, bar, 256, 1, in.right - bw, y - 3, bw, 6);
-        T(h, in.left, y - d->lhS / 2, TH.mid, "SUBJECT %04d  T+%05.1fs", d->brSubj, fmod(d->t, 1000.0));
+        double xr = L->x * bf * ca + L->z * bf * sa, zr = -L->x * bf * sa + L->z * bf * ca;
+        fx = xr; fy = (L->y - 0.5) * ct - zr * st;
+    }
+    cx -= fx * P * S * Z;
+    cy += fy * P * S * Z;
+    ix = cx + fx * S * Z;
+    iy = cy - fy * S * Z;
+    sz = S * Z * 0.012 * d->bdSize / 20.0;
+
+    sd = SaveDC(h);
+    IntersectClipRect(h, in.left, in.top, fr, ab);
+    /* project every ring */
+    for (i = 0; i < g_bdNR; i++) {
+        const BCtl *r = &g_bdRing[i];
+        for (k = 0; k <= BDR; k++) {
+            double a = k * 2 * PI / BDR, sx, sy, zr;
+            BDPROJ(r->x + cos(a) * r->rx, r->y, r->z + sin(a) * r->rz, sx, sy, zr);
+            pt[i][k].x = (LONG)sx; pt[i][k].y = (LONG)sy; pz[i][k] = (float)zr;
+        }
+    }
+    /* back half dim, front half a step brighter; rings at the scan line light up */
+    for (pass = 0; pass < 2; pass++) {
+        SelectObject(h, pass ? pDim : pGrid);
+        for (i = 0; i < g_bdNR; i++) {
+            int lit = scanning && fabs(g_bdRing[i].y - scanY) < 0.012;
+            if (lit) { if (pass) continue; SelectObject(h, pMid); Polyline(h, pt[i], BDR + 1); SelectObject(h, pGrid); continue; }
+            n = 0;
+            for (k = 0; k < BDR; k++) {
+                int front = pz[i][k] + pz[i][k + 1] > 0;
+                if (front == pass) { if (!n) run[n++] = pt[i][k]; run[n++] = pt[i][k + 1]; }
+                else if (n) { if (n > 1) Polyline(h, run, n); n = 0; }
+            }
+            if (n > 1) Polyline(h, run, n);
+        }
+        /* lengthwise lines on each body part */
+        for (c = 0; c < g_bdNC; c++)
+            for (k = 0; k < BDR; k += 3) {
+                int i0 = g_bdC0[c], i1 = g_bdC0[c] + g_bdCN[c];
+                n = 0;
+                for (i = i0; i < i1; i++) {
+                    int front = pz[i][k] > 0;
+                    if (front == pass) run[n++] = pt[i][k];
+                    else if (n) { if (n > 1) Polyline(h, run, n); n = 0; }
+                }
+                if (n > 1) Polyline(h, run, n);
+            }
+    }
+    if (scanning) {
+        int y = (int)(cy - (scanY - 0.5) * ct * S * Z);
+        SelectObject(h, pMid); Line(h, in.left + 4, y, fr - 4, y);
+        SelectObject(h, pGrid); Line(h, in.left + 4, y - 3, fr - 4, y - 3);
+    }
+    if (d->bdFound) {
+        int x = (int)ix, y = (int)iy;
+        if (e < 0.02) {
+            Frame(h, x - 5, y - 5, x + 6, y + 6, blink ? pAlert : pDim);
+            SelectObject(h, pDim);
+            Line(h, x + 6, y - 6, x + 18, y - 16);
+            LineTo(h, x + 18 + d->cwS * 8, y - 16);
+            SelectObject(h, d->fS);
+            T(h, x + 20, y - 16 - d->lhS, blink ? TH.alert : TH.dim, "ANOMALY");
+        } else {
+            int R = (int)IMAX(sz * 1.7, 18.0), q = IMAX(5, R / 3), j, s;
+            SelectObject(h, pMid);
+            Line(h, x - R, y - R + q, x - R, y - R); LineTo(h, x - R + q, y - R);
+            Line(h, x + R - q, y - R, x + R, y - R); LineTo(h, x + R, y - R + q);
+            Line(h, x + R, y + R - q, x + R, y + R); LineTo(h, x + R - q, y + R);
+            Line(h, x - R + q, y + R, x - R, y + R); LineTo(h, x - R, y + R - q);
+            if (sz >= 8) {
+                /* the implant: a pointed capsule with bands, plus filaments growing into the tissue */
+                double Lh = sz / 2, Wh = sz * 0.16, ux = cos(d->bdAng), uy = sin(d->bdAng);
+                static const double cap[7][2] = { {-1,0},{-0.68,-1},{0.68,-1},{1,0},{0.68,1},{-0.68,1},{-1,0} };
+                POINT cp[7];
+                if (sz >= 14 && e > 0.5) {
+                    SelectObject(h, pMid);
+                    for (j = 0; j < d->bdTend; j++) {
+                        unsigned hs = Hash3(j, d->bdLoc, (unsigned)d->brSubj);
+                        double a0 = (j % 2 ? 1 : -1) * (PI / 2 + ((hs % 100) / 100.0 - 0.5) * 1.4);
+                        double along = ((hs >> 8) % 100) / 100.0 * 1.4 - 0.7, len = sz * (0.9 + ((hs >> 16) % 100) / 100.0) * e;
+                        double bx = x + ux * along * Lh, by = y + uy * along * Lh;
+                        double dx = cos(d->bdAng + a0), dy = sin(d->bdAng + a0);
+                        POINT tp[12];
+                        for (s = 0; s < 12; s++) {
+                            double q2 = s / 11.0, wig = sin(q2 * 7 + d->t * 1.3 + j * 1.7) * sz * 0.09 * q2;
+                            tp[s].x = (LONG)(bx + dx * len * q2 - dy * wig);
+                            tp[s].y = (LONG)(by + dy * len * q2 + dx * wig);
+                        }
+                        Polyline(h, tp, 12);
+                    }
+                }
+                for (j = 0; j < 7; j++) {
+                    cp[j].x = (LONG)(x + ux * cap[j][0] * Lh - uy * cap[j][1] * Wh);
+                    cp[j].y = (LONG)(y + uy * cap[j][0] * Lh + ux * cap[j][1] * Wh);
+                }
+                SelectObject(h, pAlert);
+                Polyline(h, cp, 7);
+                for (j = -1; j <= 1; j++) {
+                    double bx = x + ux * j * Lh * 0.4, by = y + uy * j * Lh * 0.4;
+                    Line(h, (int)(bx + uy * Wh), (int)(by - ux * Wh), (int)(bx - uy * Wh), (int)(by + ux * Wh));
+                }
+                SelectObject(h, pDim);
+                Line(h, (int)(x - ux * Lh), (int)(y - uy * Lh), (int)(x + ux * Lh), (int)(y + uy * Lh));
+                if (e > 0.95) {
+                    double ph = fmod(d->t, 1.8) / 1.8;
+                    Circle(h, x, y, (int)(Lh * (1.3 + ph * 1.6)), ph < 0.7 ? pDim : pGrid, NULL);
+                }
+            } else Frame(h, x - 3, y - 3, x + 4, y + 4, pAlert);
+        }
+    }
+    RestoreDC(h, sd);
+#undef BDPROJ
+
+    /* readouts */
+    SelectObject(h, d->fS);
+    {
+        const char *status = scanning ? "SCANNING" : t < BD_ZIN0 ? (d->bdFound ? "ANOMALY FOUND" : "SCAN COMPLETE")
+                           : t < BD_ZIN1 ? "ISOLATING" : t < BD_ZOUT0 ? "OBJECT ISOLATED" : "RESUMING SURVEY";
+        int alertOn = d->bdFound && t >= BD_SCAN && t < BD_ZIN0;
+        if (wide) {
+            int x = fr + d->cwS * 2, y = in.top + 2, lh = d->lhS + 2, held = t >= BD_ZIN1 && t < BD_ZOUT0;
+            SelectObject(h, pGrid);
+            Line(h, fr + d->cwS / 2, in.top, fr + d->cwS / 2, in.bottom);
+            T(h, x, y, TH.hi, "SUBJECT  %04d", d->brSubj); y += lh;
+            if (scanning) T(h, x, y, TH.mid, "SCAN     %3d%%", (int)(t / BD_SCAN * 100));
+            else T(h, x, y, alertOn ? (blink ? TH.alert : TH.dim) : TH.mid, "%s", status);
+            y += lh;
+            if (y + lh <= in.bottom) { T(h, x, y, TH.mid, "MAG      x%4.1f", Z); y += lh; }
+            if (y + lh <= in.bottom) { T(h, x, y, TH.mid, "REGION   %s", d->bdFound ? L->name : "--"); y += lh; }
+            if (y + lh <= in.bottom) { T(h, x, y, TH.mid, "OBJECT   %s", d->bdFound ? "FOREIGN" : "NONE"); y += lh; }
+            if (held) {
+                y += lh / 2;
+                if (y + lh <= in.bottom) { T(h, x, y, TH.dim, "LENGTH   %4.1f MM", d->bdSize); y += lh; }
+                if (y + lh <= in.bottom) { T(h, x, y, TH.dim, "MATERIAL UNKNOWN"); y += lh; }
+                if (y + lh <= in.bottom) { T(h, x, y, TH.dim, "EMISSION %4.2f GHZ", d->bdGhz + sin(d->t * 3) * 0.02); y += lh; }
+                if (y + lh <= in.bottom) { T(h, x, y, TH.dim, "FILAMENTS %d", d->bdTend); y += lh; }
+                if (y + lh <= in.bottom) T(h, x, y, blink ? TH.alert : TH.dim, "ORIGIN   UNKNOWN");
+            }
+        } else {
+            int y = in.bottom - d->lhS * 2 - 2;
+            if (scanning) T(h, in.left, y, TH.mid, "SUBJ %04d  SCANNING %3d%%", d->brSubj, (int)(t / BD_SCAN * 100));
+            else T(h, in.left, y, alertOn ? (blink ? TH.alert : TH.dim) : TH.mid, "SUBJ %04d  %s", d->brSubj, status);
+            if (d->bdFound) T(h, in.left, y + d->lhS + 2, TH.dim, "%s  x%.1f", L->name, Z);
+            else T(h, in.left, y + d->lhS + 2, TH.dim, "FULL BODY SURVEY");
+        }
     }
 }
 
@@ -505,4 +705,123 @@ static void DrawSpectro(HDC h, Dash *d, RECT in)
         else T(h, in.left + i * w / 4, in.bottom - d->lhS, TH.dim, "%s", b);
     }
     T(h, in.right - d->cwS * 16, in.top + 2, TH.mid, "PEAK %6.2f", 400 + d->spPk[0] * 200);
+}
+
+/* ---------------------------------------------------------------- molecule */
+/* Rotating ball-and-stick model that refolds every few seconds. Atoms are outlines filled
+   with the panel colour so they hide the bonds behind them without adding light. */
+static const char MO_EL[] = "CCCNCOCCSCNCCO";
+static double MoRad(char e) { return e == 'H' ? 0.17 : e == 'S' ? 0.36 : e == 'C' ? 0.3 : 0.27; }
+
+static void MoFold(Dash *d, float P[MOLN][3])
+{
+    /* backbone built bond by bond with a fixed bond angle and a chosen twist (dihedral):
+       stretches of helix, extended strand and loose loop */
+    double mx = 0, phi = 180, th = 109.5 * D2R;
+    int i, k, left = 0, mode = 0;
+    P[0][0] = 0; P[0][1] = 0; P[0][2] = 0;
+    P[1][0] = 1; P[1][1] = 0; P[1][2] = 0;
+    P[2][0] = (float)(1 - cos(th)); P[2][1] = (float)sin(th); P[2][2] = 0;
+    for (i = 3; i < MOBB; i++) {
+        double ab[3], bc[3], n[3], m[3], l, d2[3];
+        if (left-- <= 0) { mode = Ri(&d->rng, 3); left = 4 + Ri(&d->rng, 5); }
+        phi = mode == 0 ? 55 + (Rf(&d->rng) - 0.5) * 20 : mode == 1 ? 180 + (Rf(&d->rng) - 0.5) * 30 : (Ri(&d->rng, 3) - 1) * 120 + 180;
+        for (k = 0; k < 3; k++) { ab[k] = P[i - 2][k] - P[i - 3][k]; bc[k] = P[i - 1][k] - P[i - 2][k]; }
+        l = sqrt(bc[0] * bc[0] + bc[1] * bc[1] + bc[2] * bc[2]);
+        for (k = 0; k < 3; k++) bc[k] /= l;
+        n[0] = ab[1] * bc[2] - ab[2] * bc[1]; n[1] = ab[2] * bc[0] - ab[0] * bc[2]; n[2] = ab[0] * bc[1] - ab[1] * bc[0];
+        l = sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        for (k = 0; k < 3; k++) n[k] /= l;
+        m[0] = n[1] * bc[2] - n[2] * bc[1]; m[1] = n[2] * bc[0] - n[0] * bc[2]; m[2] = n[0] * bc[1] - n[1] * bc[0];
+        d2[0] = -cos(th); d2[1] = sin(th) * cos(phi * D2R); d2[2] = sin(th) * sin(phi * D2R);
+        for (k = 0; k < 3; k++) P[i][k] = (float)(P[i - 1][k] + d2[0] * bc[k] + d2[1] * m[k] + d2[2] * n[k]);
+    }
+    for (i = MOBB; i < MOLN; i++) {
+        int p = d->moPar[i];
+        double r[3], pl;
+        do { for (k = 0; k < 3; k++) r[k] = Rf(&d->rng) * 2 - 1; pl = sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]); } while (pl < 0.2);
+        for (k = 0; k < 3; k++) P[i][k] = (float)(P[p][k] + r[k] / pl * (d->moEl[i] == 'H' ? 0.7 : 0.95));
+    }
+    for (k = 0; k < 3; k++) {
+        double c = 0;
+        for (i = 0; i < MOLN; i++) c += P[i][k];
+        c /= MOLN;
+        for (i = 0; i < MOLN; i++) P[i][k] -= (float)c;
+    }
+    for (i = 0; i < MOLN; i++) { double r = sqrt(P[i][0] * P[i][0] + P[i][1] * P[i][1] + P[i][2] * P[i][2]); if (r > mx) mx = r; }
+    for (i = 0; i < MOLN; i++) for (k = 0; k < 3; k++) P[i][k] = (float)(P[i][k] / mx);
+}
+
+static void InitMolecule(Dash *d)
+{
+    int i;
+    for (i = 0; i < MOLN; i++) {
+        if (i < MOBB) { d->moPar[i] = i - 1; d->moEl[i] = MO_EL[Ri(&d->rng, (int)sizeof MO_EL - 1)]; }
+        else { d->moPar[i] = 1 + (i - MOBB) * (MOBB - 2) / (MOLN - MOBB); d->moEl[i] = "HHOHNS"[Ri(&d->rng, 6)]; }
+    }
+    MoFold(d, d->moP0);
+    memcpy(d->moP1, d->moP0, sizeof d->moP0);
+    d->moM = 1;
+    d->moNext = 5;
+    for (i = 0; i < 2; i++) d->moSite[i] = MOBB + Ri(&d->rng, MOLN - MOBB);
+    d->moE = -300 - Rf(&d->rng) * 80;
+}
+
+static void UpdateMolecule(Dash *d, double sdt)
+{
+    d->moRot += sdt * 0.35;
+    if (d->moM < 1) d->moM = IMIN(1.0, d->moM + sdt / 3.5);
+    d->moNext -= sdt;
+    if (d->moNext <= 0) {
+        int i, k;
+        double e = Smooth(d->moM);
+        for (i = 0; i < MOLN; i++) for (k = 0; k < 3; k++) d->moP0[i][k] = (float)(d->moP0[i][k] + (d->moP1[i][k] - d->moP0[i][k]) * e);
+        MoFold(d, d->moP1);
+        d->moM = 0;
+        d->moNext = 9 + Rf(&d->rng) * 4;
+        d->moSite[0] = MOBB + Ri(&d->rng, MOLN - MOBB);
+        d->moSite[1] = Ri(&d->rng, MOBB);
+    }
+    d->moE += ((-290 - 90 * Smooth(d->moM)) - d->moE) * sdt * 0.6;
+}
+
+static void DrawMolecule(HDC h, Dash *d, RECT in)
+{
+    static double sx[MOLN], sy[MOLN], sz[MOLN];
+    static int ord[MOLN];
+    int w = in.right - in.left, hh = in.bottom - in.top - d->lhS * 2 - 4, i, j, k;
+    double cx = in.left + w / 2.0, cy = in.top + d->lhS + 2 + hh / 2.0, S = IMIN(w, hh) * 0.46, e = Smooth(d->moM);
+    double cr = cos(d->moRot), sr = sin(d->moRot), ct = cos(0.35), st = sin(0.35);
+    int blink = fmod(d->t, 0.9) < 0.55;
+    if (S < 20) return;
+    for (i = 0; i < MOLN; i++) {
+        double x = d->moP0[i][0] + (d->moP1[i][0] - d->moP0[i][0]) * e;
+        double y = d->moP0[i][1] + (d->moP1[i][1] - d->moP0[i][1]) * e;
+        double z = d->moP0[i][2] + (d->moP1[i][2] - d->moP0[i][2]) * e;
+        double x1 = x * cr + z * sr, z1 = -x * sr + z * cr, y2 = y * ct - z1 * st, z2 = y * st + z1 * ct, f = 3.5 / (3.5 + z2);
+        sx[i] = cx + x1 * f * S; sy[i] = cy - y2 * f * S; sz[i] = z2;
+        ord[i] = i;
+    }
+    for (i = 1; i < MOLN; i++) for (j = i; j > 0 && sz[ord[j]] > sz[ord[j - 1]]; j--) { k = ord[j]; ord[j] = ord[j - 1]; ord[j - 1] = k; }
+    for (i = 1; i < MOLN; i++) {
+        int p = d->moPar[i];
+        if (p < 0) continue;
+        SelectObject(h, (sz[i] + sz[p]) > 0 ? pGrid : pDim);
+        Line(h, (int)sx[i], (int)sy[i], (int)sx[p], (int)sy[p]);
+    }
+    SelectObject(h, d->fS);
+    for (k = 0; k < MOLN; k++) {
+        int a = ord[k], r = IMAX(2, (int)(MoRad((char)d->moEl[a]) * S * 0.2 * 3.5 / (3.5 + sz[a])));
+        Circle(h, (int)sx[a], (int)sy[a], r, sz[a] > 0.2 ? pDim : pMid, bPanel);
+        if (r * 2 > d->lhS) { char c = (char)d->moEl[a]; SetTextColor(h, sz[a] > 0.2 ? TH.dim : TH.mid); TextOutA(h, (int)sx[a] - d->cwS / 2, (int)sy[a] - d->lhS / 2, &c, 1); }
+    }
+    if (d->moM >= 1)
+        for (k = 0; k < 2; k++) {
+            int a = d->moSite[k], r = IMAX(6, (int)(MoRad((char)d->moEl[a]) * S * 0.5));
+            Circle(h, (int)sx[a], (int)sy[a], r, blink ? pAlert : pDim, NULL);
+            T(h, (int)sx[a] + r + 3, (int)sy[a] - d->lhS, TH.alert, "SITE %c", 'A' + k);
+        }
+    T(h, in.left, in.top, TH.hi, "ATOMS %d  BONDS %d", MOLN, MOLN - 1);
+    if (d->moM < 1) T(h, in.left, in.bottom - d->lhS, TH.hi, "REFOLDING %3d%%", (int)(d->moM * 100));
+    else T(h, in.left, in.bottom - d->lhS, TH.mid, "ENERGY %7.1f KJ/MOL  RMSD %.2f A", d->moE, 1.1 + 0.4 * sin(d->t * 0.3));
 }

@@ -25,8 +25,8 @@ static const Tmpl TP[] = {
 };
 #define NTP ((int)(sizeof TP / sizeof *TP))
 
-static const int FILLERS[] = { M_LOG, M_HEX, M_MATRIX, M_TABLE, M_BARS, M_PROG, M_WAVE, M_CHART, M_SLIDERS, M_DIALS };
-static const int HEROES[] = { M_GLOBE, M_BRAIN, M_RING, M_CLOUD, M_CITY, M_NET, M_RADAR, M_DNA };
+static const int HEROES[] = { M_GLOBE, M_BODY, M_RING, M_CLOUD, M_CITY, M_NET, M_RADAR, M_DNA,
+                              M_TRACE, M_THERMAL, M_ORBIT, M_STORM, M_MOLECULE, M_SONAR };
 
 static int Portrait(Dash *d) { return (d->rc.bottom - d->rc.top) > (d->rc.right - d->rc.left) * 1.05; }
 static int Margin(Dash *d) { return IMAX(4, (d->rc.right - d->rc.left) / 170); }
@@ -40,19 +40,25 @@ static int Fits(Dash *d, int m, int w, int h, double slack)
            (slack > 1 || (a >= MI[m].amin && a <= MI[m].amax));
 }
 
+/* Every panel type belongs to exactly one monitor, so no panel ever appears on two screens.
+   1 monitor: all panels. 2: Operations + half of Engineering / Lab + the other half.
+   3: one group each. 4 or more: the panel list is cut into equal runs, one per monitor. */
+static int PanelOwner(int m, int nMon)
+{
+    if (nMon <= 1) return 0;
+    if (nMon == 2) return ModStation(m) < 2 ? ModStation(m) : m % 2;
+    if (nMon == 3) return ModStation(m);
+    return m * nMon / NMOD;
+}
+
 static void SetPool(Dash *d, int monIdx, int nMon)
 {
     int m;
     d->npool = 0;
     d->monIdx = monIdx;
-    for (m = 0; m < NMOD; m++) {
-        int st = m / 7, inc;
-        if (nMon <= 1) inc = 1;
-        else if (nMon == 2) inc = st == monIdx || (st == 2 && (m % 2) == monIdx);
-        else inc = st == monIdx % 3;
-        if (inc) d->pool[d->npool++] = m;
-    }
-    d->station = nMon <= 1 ? -1 : (nMon == 2 ? monIdx : monIdx % 3);
+    for (m = 0; m < NMOD; m++)
+        if (PanelOwner(m, nMon) == monIdx) d->pool[d->npool++] = m;
+    d->station = nMon <= 1 || !d->npool ? -1 : ModStation(d->pool[0]);
 }
 
 static void AssignModules(Dash *d)
@@ -75,13 +81,13 @@ static void AssignModules(Dash *d)
         int w = s->r.right - s->r.left, h = s->r.bottom - s->r.top, best = -1;
         double bs = -1e9, cx = (s->r.left + s->r.right) / 2.0 - d->rc.left, cy = (s->r.top + s->r.bottom) / 2.0 - d->rc.top;
         int hero = (double)w * h >= total * 0.2;
-        for (pass = 0; pass < 3 && best < 0; pass++) {
-            int nc = pass == 1 ? (int)(sizeof FILLERS / sizeof *FILLERS) : d->npool;
-            for (k = 0; k < nc; k++) {
-                int m = pass == 1 ? FILLERS[k] : d->pool[k];
+        /* only this monitor's own panels; a second pass relaxes the size/shape fit */
+        for (pass = 0; pass < 2 && best < 0; pass++) {
+            for (k = 0; k < d->npool; k++) {
+                int m = d->pool[k];
                 double sc;
                 if (used[m]) continue;
-                if (!Fits(d, m, w, h, pass == 2 ? 1.35 : 1.0)) continue;
+                if (!Fits(d, m, w, h, pass == 1 ? 1.35 : 1.0)) continue;
                 sc = Rf(&d->rng);
                 if (hero) sc += MI[m].hero ? 2.5 : 0; else sc -= MI[m].hero ? 1.5 : 0;
                 if (d->prevX[m] > -1e8 && fabs(cx - d->prevX[m]) < W * 0.18 && fabs(cy - d->prevY[m]) < H * 0.2) sc -= 3;
@@ -99,7 +105,7 @@ static void AssignModules(Dash *d)
             d->prevY[d->slot[i].mod] = (d->slot[i].r.top + d->slot[i].r.bottom) / 2.0 - d->rc.top;
         }
     /* header follows the module in the biggest slot */
-    if (d->ns && d->slot[order[0]].mod >= 0) d->hdrStation = d->slot[order[0]].mod / 7;
+    if (d->ns && d->slot[order[0]].mod >= 0) d->hdrStation = ModStation(d->slot[order[0]].mod);
     else d->hdrStation = d->station < 0 ? 0 : d->station;
 }
 
@@ -121,8 +127,16 @@ static void BuildLayout(Dash *d)
     }
     if (Portrait(d)) { tp = TP; nt = NTP; GX = 8; GY = 12; }
     else { tp = TL; nt = NTL; GX = 12; GY = 8; }
-    i = Ri(&d->rng, nt);
-    if (i == d->tmpl && nt > 1) i = (i + 1 + Ri(&d->rng, nt - 1)) % nt;
+    {
+        /* prefer layouts with no more slots than this monitor has panels */
+        int ok[16], nok = 0, j;
+        for (j = 0; j < nt && nok < 16; j++) if (tp[j].n <= d->npool && j != d->tmpl) ok[nok++] = j;
+        if (nok) i = ok[Ri(&d->rng, nok)];
+        else {
+            i = Ri(&d->rng, nt);
+            if (i == d->tmpl && nt > 1) i = (i + 1 + Ri(&d->rng, nt - 1)) % nt;
+        }
+    }
     d->tmpl = i;
     tp = &tp[i];
     d->hdrPos = Ri(&d->rng, 2);
@@ -215,7 +229,8 @@ static void DashInit(Dash *d, RECT rc, int mini, unsigned seed, HDC ref)
     d->cSeed = Rnd(&d->rng);
     CityRoute(d);
     d->cvx = d->rt[0][0]; d->cvy = d->rt[0][1];
-    d->brSubj = Ri(&d->rng, 9000) + 1000;
+    d->bdLoc = -1;
+    NewBodyCycle(d);
     InitCloud(d);
     InitDna(d);
     d->dnaMatch = 90;
@@ -229,11 +244,20 @@ static void DashInit(Dash *d, RECT rc, int mini, unsigned seed, HDC ref)
     d->rgA2 = PI;
     d->rgE = 6.8;
     InitNet(d);
+    NewTrace(d);
+    NewFloor(d);
+    InitOrbit(d);
+    InitStorm(d);
+    InitMolecule(d);
+    NewCode(d);
+    InitSonar(d);
+    d->dmNext = 1;
+    d->smNext = 3 + Rf(&d->rng) * 5;
     for (i = 0; i < NMOD; i++) d->prevX[i] = -1e9;
     for (i = 0; i < MAXSLOT; i++) d->slot[i].mod = -1;
     /* pre-run so buffers and graphs start full */
     for (i = 0; i < 150; i++) {
-        UpdateEcg(d, 1 / 30.0); UpdateSpectro(d, 1 / 30.0); UpdateChart(d, 1 / 3.0);
+        UpdateEcg(d, 1 / 30.0); UpdateSpectro(d, 1 / 30.0); UpdateChart(d, 1 / 3.0); UpdateSeismo(d, 1 / 12.0);
     }
 }
 
@@ -259,6 +283,7 @@ static void DashUpdate(Dash *d, double dt)
     UpdateProg(d, sdt);
     UpdateMatrix(d, sdt);
     UpdateCity(d, sdt);
+    UpdateBody(d, sdt);
     UpdateCloud(d, sdt);
     UpdateEcg(d, sdt);
     UpdatePrint(d, sdt);
@@ -269,6 +294,15 @@ static void DashUpdate(Dash *d, double dt)
     UpdateDials(d, sdt);
     UpdateSliders(d, sdt);
     UpdateChart(d, sdt);
+    UpdateTrace(d, sdt);
+    UpdateThermal(d, sdt);
+    UpdateOrbit(d, sdt);
+    UpdateStorm(d, sdt);
+    UpdateMolecule(d, sdt);
+    UpdateCrack(d, sdt);
+    UpdateSonar(d, sdt);
+    UpdateDamage(d, sdt);
+    UpdateSeismo(d, sdt);
     d->wPh[0] += sdt * 2.1; d->wPh[1] += sdt * 3.7; d->wPh[2] += sdt * 0.7; d->wPh[3] += sdt * 1.3;
     d->dnaPh += sdt * 0.9;
     d->dnaScroll += sdt * 2.2;
@@ -359,7 +393,7 @@ static void ModTag(Dash *d, int m, char *b, int n)
     case M_LOG: _snprintf(b, n, "PID %05d", 1000 + (d->hdrNode * 337) % 9000); break;
     case M_HEX: _snprintf(b, n, "0x%04X", d->hexAddr); break;
     case M_BARS: _snprintf(b, n, "GB/S"); break;
-    case M_BRAIN: _snprintf(b, n, "SUBJ %04d", d->brSubj); break;
+    case M_BODY: _snprintf(b, n, "SUBJ %04d", d->brSubj); break;
     case M_ECG: _snprintf(b, n, "BED %02d", 1 + d->brSubj % 12); break;
     case M_PRINT: _snprintf(b, n, "AFIS-%d", 2 + d->hdrNode % 7); break;
     case M_TABLE: _snprintf(b, n, "%d ROWS", 18000 + d->tbTop * 37); break;
@@ -367,6 +401,12 @@ static void ModTag(Dash *d, int m, char *b, int n)
     case M_NET: _snprintf(b, n, "SUBNET /%d", 16 + d->hdrNode % 9); break;
     case M_SPECTRO: _snprintf(b, n, "FFT 4096"); break;
     case M_DNA: _snprintf(b, n, "SEQ %c%c%c", d->dnaSeq[3], d->dnaSeq[7], d->dnaSeq[11]); break;
+    case M_TRACE: _snprintf(b, n, "LINE %d", 1 + d->hdrNode % 8); break;
+    case M_THERMAL: _snprintf(b, n, "IR CAM %02d", 1 + d->hdrNode % 24); break;
+    case M_ORBIT: _snprintf(b, n, "%d VEHICLES", 3); break;
+    case M_STORM: _snprintf(b, n, "AZ %03d", (int)d->stSweep); break;
+    case M_SONAR: _snprintf(b, n, "ARRAY %d", 1 + d->hdrNode % 4); break;
+    case M_SEISMO: _snprintf(b, n, "%d SPS", SM_HZ); break;
     default: _snprintf(b, n, "%c%c-%02d", 'A' + (m * 7) % 26, 'A' + (m * 3 + d->hdrNode) % 26, (m * 13 + d->hdrNode) % 100); break;
     }
     b[n - 1] = 0;
@@ -382,7 +422,7 @@ static void DrawMod(HDC h, Dash *d, int m, RECT in)
     case M_MATRIX: DrawMatrix(h, d, in); break;
     case M_PROG: DrawProgress(h, d, in); break;
     case M_BARS: DrawBars(h, d, in); break;
-    case M_BRAIN: DrawBrain(h, d, in); break;
+    case M_BODY: DrawBody(h, d, in); break;
     case M_CLOUD: DrawCloud(h, d, in); break;
     case M_DNA: DrawDna(h, d, in); break;
     case M_ECG: DrawEcg(h, d, in); break;
@@ -396,6 +436,15 @@ static void DrawMod(HDC h, Dash *d, int m, RECT in)
     case M_CHART: DrawChart(h, d, in); break;
     case M_WAVE: DrawWave(h, d, in); break;
     case M_HEX: DrawHex(h, d, in); break;
+    case M_TRACE: DrawTrace(h, d, in); break;
+    case M_THERMAL: DrawThermal(h, d, in); break;
+    case M_ORBIT: DrawOrbit(h, d, in); break;
+    case M_STORM: DrawStorm(h, d, in); break;
+    case M_MOLECULE: DrawMolecule(h, d, in); break;
+    case M_CRACK: DrawCrack(h, d, in); break;
+    case M_SONAR: DrawSonar(h, d, in); break;
+    case M_DAMAGE: DrawDamage(h, d, in); break;
+    case M_SEISMO: DrawSeismo(h, d, in); break;
     }
 }
 

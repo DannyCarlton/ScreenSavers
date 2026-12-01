@@ -257,13 +257,16 @@ static const char *TASKS[] = { "DECRYPTING PAYLOAD","BYPASSING FIREWALL","TRIANG
 /* ------------------------------------------------------------------- modules */
 enum {
     /* station 0: operations */
-    M_GLOBE, M_CITY, M_RADAR, M_LOG, M_MATRIX, M_PROG, M_BARS,
+    M_GLOBE, M_CITY, M_RADAR, M_LOG, M_MATRIX, M_PROG, M_BARS, M_TRACE, M_THERMAL, M_ORBIT, M_STORM,
     /* station 1: lab / biometrics */
-    M_BRAIN, M_CLOUD, M_DNA, M_ECG, M_PRINT, M_TABLE, M_SPECTRO,
+    M_BODY, M_CLOUD, M_DNA, M_ECG, M_PRINT, M_TABLE, M_SPECTRO, M_MOLECULE,
     /* station 2: engineering */
-    M_RING, M_NET, M_DIALS, M_SLIDERS, M_CHART, M_WAVE, M_HEX,
+    M_RING, M_NET, M_DIALS, M_SLIDERS, M_CHART, M_WAVE, M_HEX, M_CRACK, M_SONAR, M_DAMAGE, M_SEISMO,
     NMOD
 };
+
+/* which station (panel group) a panel belongs to: 0 operations, 1 lab, 2 engineering */
+static int ModStation(int m) { return m < M_BODY ? 0 : m < M_RING ? 1 : 2; }
 
 typedef struct {
     const char *title[3];
@@ -280,13 +283,18 @@ static const ModInfo MI[NMOD] = {
     { { "NODE STATUS", "CELL ARRAY", "SENSOR GRID" },                                0, 16, 6, 0.3, 7 },
     { { "ACTIVE OPERATIONS", "TASK QUEUE", "BACKGROUND JOBS" },                      0, 28, 7, 0.5, 9 },
     { { "THROUGHPUT", "LOAD DISTRIBUTION", "CHANNEL POWER" },                        0, 22, 7, 0.6, 9 },
-    { { "NEURAL ACTIVITY SCAN", "CORTICAL MAPPING", "NEURO-IMAGING ARRAY" },         1, 30, 12, 0.7, 6 },
+    { { "CALL TRACE", "SIGNAL TRIANGULATION", "INTERCEPT LOCK" },                    1, 34, 14, 0.7, 3.2 },
+    { { "THERMAL OVERLAY", "STRUCTURE SCAN // IR", "FLOOR PLAN // HEAT" },           1, 34, 14, 0.8, 3.6 },
+    { { "GROUND TRACK", "FLIGHT DYNAMICS", "ORBITAL TRAJECTORY" },                   1, 40, 14, 1.3, 4.5 },
+    { { "DOPPLER WEATHER", "SEVERE CELL TRACKING", "STORM RADAR" },                  1, 26, 14, 0.6, 2.5 },
+    { { "FULL BODY SCAN", "FOREIGN OBJECT TRACE", "SUBJECT IMAGING" },               1, 30, 12, 0.45, 6 },
     { { "PARTICLE CLUSTER ANALYSIS", "MOLECULAR DISPERSION", "SAMPLE TOPOGRAPHY" },  1, 26, 12, 0.6, 3 },
     { { "GENOME SEQUENCER", "DNA STRAND ANALYSIS", "HELIX RECONSTRUCTION" },         0, 22, 10, 0.25, 7 },
     { { "BIOMETRIC TELEMETRY", "VITAL SIGNS", "SUBJECT MONITOR" },                   0, 40, 10, 1.2, 9 },
     { { "IDENTITY MATCH", "LATENT PRINT ANALYSIS", "BIOMETRIC ID" },                 0, 30, 13, 0.6, 3.5 },
     { { "DATA EXTRACTION", "RECORD QUERY", "SUBJECT INDEX" },                        0, 38, 8, 0.6, 9 },
     { { "SPECTRAL WATERFALL", "RF SPECTRUM", "HARMONIC ANALYSIS" },                  0, 30, 9, 0.7, 9 },
+    { { "MOLECULAR MODEL", "PROTEIN FOLD ANALYSIS", "COMPOUND STRUCTURE" },          1, 26, 12, 0.6, 3 },
     { { "ACCELERATOR RING", "PARTICLE COLLIDER", "BEAM CONTAINMENT" },               1, 34, 13, 0.9, 4 },
     { { "NETWORK TOPOLOGY", "NODE MESH", "LINK ANALYSIS" },                          1, 28, 12, 0.6, 3.2 },
     { { "CORE PARAMETERS", "CONTAINMENT FIELDS", "REACTOR STATUS" },                 0, 26, 10, 0.5, 9 },
@@ -294,6 +302,10 @@ static const ModInfo MI[NMOD] = {
     { { "TREND ANALYSIS", "ENERGY OUTPUT", "FLUX HISTORY" },                         0, 32, 8, 1.0, 9 },
     { { "SIGNAL ANALYSIS", "WAVEFORM CAPTURE", "CARRIER MONITOR" },                  0, 30, 7, 1.1, 10 },
     { { "MEMORY DUMP", "PACKET INSPECTOR", "BUFFER 0x7F" },                          0, 32, 6, 0.4, 9 },
+    { { "CIPHER BREAK", "KEYSPACE SEARCH", "ACCESS CODE RECOVERY" },                 0, 34, 8, 1.2, 9 },
+    { { "PASSIVE SONAR", "ACOUSTIC BEARING", "BROADBAND WATERFALL" },                1, 34, 12, 0.8, 4 },
+    { { "DAMAGE CONTROL", "HULL INTEGRITY", "VESSEL SCHEMATIC" },                    0, 40, 10, 1.4, 6 },
+    { { "SEISMIC ARRAY", "GROUND MOTION", "SEISMOGRAPH" },                           0, 34, 9, 1.0, 9 },
 };
 
 static const char *STATION_TITLE[3] = { "GLOBAL OPERATIONS GRID", "BIOMETRIC RESEARCH DIVISION", "ADVANCED SYSTEMS LABORATORY" };
@@ -321,6 +333,14 @@ static const char *STATION_TITLE[3] = { "GLOBAL OPERATIONS GRID", "BIOMETRIC RES
 #define NE 30
 #define RTN 24
 #define MAXSLOT 8
+#define NHEAT 6
+#define MOLN 60
+#define MOBB 40
+#define SM_CH 4
+#define SM_HZ 40
+#define SMN 480
+
+typedef struct { double x, y, wait, temp, px[5], py[5]; int room, np, ip; } Heat;
 
 typedef struct {
     int mod, title;
@@ -384,8 +404,9 @@ typedef struct {
     double cvx, cvy, rt[RTN][2], rtP, rtLen, ux, uy, uHdg;
     int rtn, unitId;
     unsigned cSeed;
-    /* brain */
-    int brSubj;
+    /* body scan */
+    int brSubj, bdLoc, bdFound, bdTend;
+    double bdT, bdRot, bdBuild, bdSize, bdGhz, bdAng;
     /* cloud */
     float clO[CLN][3];
     unsigned char clK[CLN];
@@ -428,6 +449,40 @@ typedef struct {
     double nx[NN], ny[NN], nvx[NN], nvy[NN];
     int ea[NE], eb[NE], nAlert;
     double ep[NE], es[NE], nT;
+    /* call trace */
+    double trT, trTw[9][2], trTx, trTy;
+    int trDig[10], trOrd[10], trAct[3];
+    unsigned trSeed;
+    /* thermal floor plan */
+    int thN[2], thFloor;
+    double thX[2][7], thDoor[2][6];
+    Heat th[NHEAT];
+    unsigned thSeed;
+    /* ground track */
+    double obT, obPT, obInc[3], obPh[3], obLon0[3], obSpd[3];
+    int obPoll;
+    /* storm radar */
+    double stCx[8], stCy[8], stA[8], stS[8], stVx, stVy, stSweep;
+    int stId[8];
+    /* molecule */
+    float moP0[MOLN][3], moP1[MOLN][3];
+    int moPar[MOLN], moSite[2];
+    unsigned char moEl[MOLN];
+    double moRot, moM, moNext, moE;
+    /* code cracker */
+    char ckCode[16];
+    double ckLt[16], ckT;
+    unsigned ckSeed;
+    /* sonar */
+    double soB0[6], soDr[6], soStart[6], soStr[6], soT, soNext;
+    int soCls[6], soId[6], soSerial;
+    /* damage control */
+    unsigned char dmS[10], dmF[10];
+    double dmT[10], dmNext;
+    /* seismograph */
+    float sm[SM_CH][SMN];
+    int smI, smEv;
+    double smAcc, smT, smNext, smMag, smDepth, smDist, smP[SM_CH], smS[SM_CH];
 } Dash;
 
 #endif

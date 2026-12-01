@@ -1,7 +1,7 @@
 /*
  * Ops Console Screensaver
  * A "Hollywood command center" screensaver. Each monitor runs its own console of animated
- * panels (globe, city pursuit map, brain scans, particle clouds, DNA, vitals, fingerprints,
+ * panels (globe, city pursuit map, body scan, particle clouds, DNA, vitals, fingerprints,
  * accelerator ring, network graph, gauges, charts, logs...). Layouts rearrange every
  * 25-40 seconds and the whole display drifts slightly, so nothing stays put on screen.
  * Everything displayed is randomly generated and means nothing.
