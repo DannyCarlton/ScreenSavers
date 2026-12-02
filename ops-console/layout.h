@@ -1,5 +1,9 @@
 /* Layout engine: templates, module assignment, transitions, header/ticker, render */
 
+#ifndef RECONF_SECONDS
+#define RECONF_SECONDS 0.7 /* pause between layouts */
+#endif
+
 typedef struct { int n; signed char r[7][4]; } Tmpl;
 
 /* landscape templates on a 12 x 8 grid */
@@ -334,7 +338,7 @@ static void DashUpdate(Dash *d, double dt)
         if (d->phaseT > 0.95) { d->phase = 2; d->phaseT = 0; for (i = 0; i < d->ns; i++) d->slot[i].open = 0; }
         break;
     case 2: /* gap */
-        if (d->phaseT > 0.7) { BuildLayout(d); StartOpening(d); }
+        if (d->phaseT > RECONF_SECONDS) { BuildLayout(d); StartOpening(d); }
         break;
     case 3: /* opening */
         for (i = 0; i < d->ns; i++) {
@@ -353,6 +357,7 @@ static void DashUpdate(Dash *d, double dt)
 }
 
 /* ---------------------------------------------------------------- render */
+#ifndef QRETRO /* QTerm (qterm/qchrome.h) supplies its own terminal-style Collapsed, Panel, DrawHeader, DrawTicker */
 static void Collapsed(HDC h, Dash *d, RECT r, double e, const char *msg)
 {
     double ew = Smooth(e / 0.45), eh = Smooth((e - 0.35) / 0.65);
@@ -391,6 +396,7 @@ static RECT Panel(HDC h, Dash *d, RECT rr, const char *title, const char *tag)
     in.left = x + 5; in.top = y + th + 5; in.right = x + w - 5; in.bottom = y + hh - 5;
     return in;
 }
+#endif
 
 static void ModTag(Dash *d, int m, char *b, int n)
 {
@@ -491,6 +497,7 @@ static void DrawSlot(HDC h, Dash *d, Slot *s, int dx, int dy)
     }
 }
 
+#ifndef QRETRO
 static void DrawHeader(HDC h, Dash *d, int x, int y, int w, int hh, int m)
 {
     SYSTEMTIME st;
@@ -545,6 +552,7 @@ static void DrawTicker(HDC h, Dash *d, int x, int y, int w, int hh, int m)
     TextOutA(h, x + m - (int)d->tkX + wa, y + (hh - d->lhS) / 2, d->tkB, (int)strlen(d->tkB));
     RestoreDC(h, sd);
 }
+#endif
 
 static void DashRender(HDC h, Dash *d)
 {
@@ -554,6 +562,7 @@ static void DashRender(HDC h, Dash *d)
     FillRect(h, &rc, bBg);
     if (!d->active) return;
     SetBkMode(h, TRANSPARENT);
+#ifndef QRETRO
     if (!d->mini) {
         int sp = IMAX(16, H / 24);
         dx = (int)(sin(d->t * 0.037 + d->monIdx) * m * 0.5);
@@ -562,6 +571,12 @@ static void DashRender(HDC h, Dash *d)
         for (i = sp + dx % sp; i < W; i += sp) Line(h, x0 + i, y0, x0 + i, y0 + H);
         for (i = sp + dy % sp; i < H; i += sp) Line(h, x0, y0 + i, x0 + W, y0 + i);
     }
+#else
+    if (!d->mini) {
+        dx = (int)(sin(d->t * 0.037 + d->monIdx) * m * 0.5);
+        dy = (int)(cos(d->t * 0.029 + d->monIdx * 2) * m * 0.5);
+    }
+#endif
     for (i = 0; i < d->ns; i++) DrawSlot(h, d, &d->slot[i], dx, dy);
     if (!d->mini) {
         int hh = HeaderH(d), ft = TickerH(d);
@@ -575,6 +590,9 @@ static void DashRender(HDC h, Dash *d)
             else Collapsed(h, d, tr, d->tkOpen, NULL);
         }
     }
+#ifdef QRETRO
+    if (d->phase == 2) RetroReconf(h, d);
+#else
     if (d->phase == 2) {
         int cx = x0 + W / 2, cy = y0 + H / 2, k, n = (int)(d->phaseT / 0.7 * 24);
         SelectObject(h, d->mini ? d->fS : d->fM);
@@ -584,4 +602,5 @@ static void DashRender(HDC h, Dash *d)
             Box(h, cx - 12 * (bw + 2) + k * (bw + 2), cy + 2, cx - 12 * (bw + 2) + k * (bw + 2) + bw, cy + 2 + IMAX(3, d->lhS / 2), k < n ? bHi : bGrid);
         }
     }
+#endif
 }

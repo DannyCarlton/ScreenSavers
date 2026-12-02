@@ -1,46 +1,51 @@
 # QTerm Workstation
 
-A 1980s Unix-style spy-agency workstation screensaver for Windows, in green or amber phosphor on black: tiled terminal windows with box-drawn borders, ASCII graphics, and a few low-resolution "Hercules" vector graphics with CRT persistence trails. Every log line, dossier, map track and reading is randomly generated.
+The Ops Console panels as a 1980s monochrome terminal would have shown them: green, amber or white phosphor on black, the IBM 8x8 character set, double-line text-mode boxes, and a low-resolution "Hercules" picture with tall pixels, a soft glow around every letter and line, a short phosphor afterglow and optional scan lines. Every number, map target and log line is randomly generated.
 
-![QTerm in amber phosphor](../screenshots/qterm-amber.png)
+![QTerm in green phosphor](../screenshots/qterm-green.png)
 
 ## What it does
 
-- Every 25 to 40 seconds each screen erases itself top to bottom, types a `qmon -reconfigure` command and repaints a new window arrangement row by row, the way a slow serial terminal redraws. There are 11 landscape and 4 portrait arrangements, randomly mirrored, and windows avoid landing where they were.
-- The status bar switches between top and bottom, and the whole terminal drifts slowly by a fraction of a character, so nothing stays in one spot.
-- 18 window types in three groups:
-  - **Field operations:** csh shell session, ASCII world tracking map, telex printer, ASCII sonar, login cracker with ACCESS GRANTED / DENIED banner, mission countdown clock
-  - **Technical branch:** rotating gadget wireframes (watch, pen, attache case, satellite) with test sequence, voiceprint oscilloscope, pursuit-car telemetry, RF scanner, octal core dump, workshop prototype queue
-  - **Intelligence:** dossiers with redactions and a surveillance photo, cipher decryption, vector globe with orbiting satellite, satellite pass schedule, `top` process monitor, phone-tap transcript
-- Monitors are detected automatically:
-  - 1 monitor: cycles through all 18 window types.
-  - 2 monitors: the main monitor gets Field Operations plus half of Intelligence; the second gets Technical Branch plus the other half.
-  - 3 monitors: one group per monitor. A fourth or later monitor reuses a group.
+- Each monitor is drawn into its own low-resolution frame buffer of about 360 lines (on a 1080p monitor, 960 x 360 pixels shown as 2 x 3 screen pixels, the same tall shape as a Hercules card's 720 x 348 on a 4:3 tube). Graphics are reduced to the few brightness levels a monochrome adapter had (off, dim, normal, bright); darker shades are ordered-dithered, the way Hercules software faked grey.
+- The picture is then turned into phosphor light: lit pixels fade out over a few hundredths of a second instead of switching off at once, a blurred copy is added back as a halo, and the result is coloured green (P1), amber (P3) or white (P4) and scaled up with optional dark gaps between scan lines.
+- All 36 Ops Console panel types: the globe, city pursuit map, call trace, thermal floor plan, orbital ground track, storm radar, molecule model, code scrolling past in 6502 assembly, JavaScript, COBOL, Fortran, Lisp, Pascal and C, DNA helix, vital signs, fingerprint match, accelerator ring, code cracker, sonar, damage control, seismograph, network graph, gauges, charts, logs and more. The panel code is shared with Ops Console, so new Ops Console panels appear here too.
+- Panels sit in double-line boxes with the title set into the top line; the biggest panel's title is shown in reverse video, like the selected item in an old BIOS setup screen. The header box carries the station name in double-size letters and the clock; the ticker runs one line of traffic under a double rule.
+- Every 25 to 40 seconds the panels close, a shell prompt types `qmon -reconfigure`, and a new arrangement is drawn in, each box "typed" top line first. The whole picture drifts by a few pixels, so nothing stays in one place.
+- Monitors are detected automatically. Every panel type belongs to one monitor only, so no panel appears on two screens:
+  - 1 monitor: all panels.
+  - 2 monitors: Operations plus half of Engineering on the main monitor; Lab plus the other half on the second.
+  - 3 monitors: Operations, Lab, Engineering.
+  - 4 or more: the panel list is divided evenly between the monitors.
 
-![Three monitors with alternating phosphor, 40 seconds apart](../screenshots/qterm-3-monitors.png)
+![Three monitors in green, amber and white](../screenshots/qterm-3-monitors.png)
+
+![QTerm in amber phosphor](../screenshots/qterm-amber.png)
 
 ## Settings
 
 In the Screen Saver Settings dialog, choose **QTerm Workstation** and click **Settings...**
 
-- **Phosphor:** Green on black (P1), Amber on black (P3), Alternate green / amber by monitor, Random each time
+- **Phosphor:** Green (P1), Amber (P3), White (P4), Alternate green / amber by monitor, Random each time
+- **Brightness:** Full, 75%, 50%
 - **Animation speed:** Slow, Normal, Fast (also changes how often layouts change)
+- **Phosphor glow around letters and lines:** on or off
 - **CRT scanlines:** on or off
-- **Show on all monitors:** when unchecked, only the main monitor runs (with all 18 window types) and the others go black
+- **Dim the screen between 10 PM and 6 AM:** cuts the brightness by about half overnight (local time)
+- **Show on all monitors:** when unchecked, only the main monitor runs (with all panels) and the others go black
 
 Settings are stored in `HKEY_CURRENT_USER\Software\QTermScreensaver`.
 
-## Source files
+## How it is built
+
+QTerm compiles the Ops Console source (`../ops-console/common.h`, `mods_*.h`, `layout.h`) unchanged, except that `layout.h` leaves out its frames, header and ticker when `QRETRO` is defined.
 
 | File | Contents |
 |---|---|
-| `qterm.c` | Windows glue: monitor detection, window, settings dialog, entry point |
-| `qlayout.h` | window arrangements, erase and redraw transitions, status bar, renderer |
-| `qmods_ops.h` | Field operations windows |
-| `qmods_tech.h` | Technical branch windows, including the gadget wireframe models |
-| `qmods_intel.h` | Intelligence windows |
-| `qcommon.h` | character grid, phosphor colours, 3x5 pixel font, graphics buffers, shared state |
-| `coast.h` | rough hand-made world coastline outlines for the map and globe |
+| `qterm.c` | Windows glue: monitor detection, settings dialog, entry point; one frame buffer and phosphor per monitor |
+| `softgdi.h` | software versions of the GDI calls the panels make (lines, polygons, ellipses, fills, text, StretchDIBits, clipping), drawing into the low-resolution buffer; the `#define`s at the end redirect the panel code to them |
+| `phosphor.h` | afterglow, glow, phosphor colours, brightness and scan lines |
+| `qchrome.h` | the monochrome theme and the terminal-style panel boxes, header, ticker and reconfigure prompt |
+| `font8x8.h` | IBM PC-style 8x8 character set (public domain, from [dhepper/font8x8](https://github.com/dhepper/font8x8)) |
 | `qresource.h`, `qterm.rc`, `qterm.manifest` | settings dialog, screensaver name, version info, DPI awareness |
 
 Build instructions are in the [main README](../README.md#building-from-source).

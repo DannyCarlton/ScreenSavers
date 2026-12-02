@@ -7,8 +7,8 @@ const SAVERS = {
     colors: ['Blue', 'Green', 'Amber', 'Red'],
   },
   qterm: {
-    groups: ['All windows', 'Field operations', 'Technical branch', 'Intelligence'],
-    colors: ['Green phosphor', 'Amber phosphor'],
+    groups: ['All panels', 'Operations', 'Lab', 'Engineering'],
+    colors: ['Green phosphor', 'Amber phosphor', 'White phosphor'],
   },
 };
 

@@ -8,25 +8,29 @@ BEGIN
   1 "QTerm Workstation"
 END
 
-IDD_CONFIG DIALOGEX 0, 0, 236, 148
+IDD_CONFIG DIALOGEX 0, 0, 236, 196
 STYLE DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "QTerm Workstation Screensaver Settings"
 FONT 8, "MS Shell Dlg"
 BEGIN
   LTEXT           "Phosphor:", -1, 10, 12, 64, 10
-  COMBOBOX        IDC_PHOS, 80, 10, 146, 80, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
-  LTEXT           "Animation speed:", -1, 10, 32, 64, 10
-  COMBOBOX        IDC_SPEED, 80, 30, 146, 80, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
-  AUTOCHECKBOX    "CRT scanlines", IDC_SCAN, 10, 52, 210, 10
-  AUTOCHECKBOX    "Show on all monitors (otherwise primary only)", IDC_ALLMON, 10, 66, 216, 10
-  LTEXT           "Purely decorative. Every log line, dossier, map track and reading is randomly generated.", -1, 10, 86, 216, 20
-  DEFPUSHBUTTON   "OK", IDOK, 120, 124, 50, 14
-  PUSHBUTTON      "Cancel", IDCANCEL, 176, 124, 50, 14
+  COMBOBOX        IDC_PHOS, 80, 10, 146, 90, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
+  LTEXT           "Brightness:", -1, 10, 32, 64, 10
+  COMBOBOX        IDC_BRIGHT, 80, 30, 146, 80, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
+  LTEXT           "Animation speed:", -1, 10, 52, 64, 10
+  COMBOBOX        IDC_SPEED, 80, 50, 146, 80, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
+  AUTOCHECKBOX    "Phosphor glow around letters and lines", IDC_GLOW, 10, 72, 216, 10
+  AUTOCHECKBOX    "CRT scanlines", IDC_SCAN, 10, 86, 216, 10
+  AUTOCHECKBOX    "Dim the screen between 10 PM and 6 AM", IDC_NIGHT, 10, 100, 216, 10
+  AUTOCHECKBOX    "Show on all monitors (otherwise primary only)", IDC_ALLMON, 10, 114, 216, 10
+  LTEXT           "The Ops Console panels, as a 1980s monochrome terminal would have shown them. Purely decorative: every number, map target and log line is randomly generated.", -1, 10, 134, 216, 30
+  DEFPUSHBUTTON   "OK", IDOK, 120, 172, 50, 14
+  PUSHBUTTON      "Cancel", IDCANCEL, 176, 172, 50, 14
 END
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 1,0,0,0
-PRODUCTVERSION 1,0,0,0
+FILEVERSION 2,0,0,0
+PRODUCTVERSION 2,0,0,0
 FILEOS 0x40004
 FILETYPE 0x1
 BEGIN
@@ -35,9 +39,9 @@ BEGIN
     BLOCK "040904b0"
     BEGIN
       VALUE "FileDescription", "QTerm Workstation Screensaver"
-      VALUE "FileVersion", "1.0.0.0"
+      VALUE "FileVersion", "2.0.0.0"
       VALUE "ProductName", "QTerm Workstation"
-      VALUE "ProductVersion", "1.0.0.0"
+      VALUE "ProductVersion", "2.0.0.0"
       VALUE "OriginalFilename", "QTerm.scr"
     END
   END

@@ -48,4 +48,6 @@ Settings are stored in `HKEY_CURRENT_USER\Software\OpsConsoleScreensaver`.
 | `coast.h` | rough hand-made world coastline outlines for the globe |
 | `resource.h`, `opsconsole.rc`, `opsconsole.manifest` | settings dialog, screensaver name, version info, DPI awareness |
 
+QTerm Workstation (`../qterm`) compiles these same panel files with its own software renderer and terminal-style frames, so a panel added here shows up in QTerm too.
+
 Build instructions are in the [main README](../README.md#building-from-source).
