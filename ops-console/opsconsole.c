@@ -15,6 +15,7 @@
 #include "mods_ops.h"
 #include "mods_bio.h"
 #include "mods_eng.h"
+#include "mods_code.h"
 #include "layout.h"
 
 #if !defined(SHIM) && !defined(WEBGDI)

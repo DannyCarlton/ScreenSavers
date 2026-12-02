@@ -258,15 +258,17 @@ static const char *TASKS[] = { "DECRYPTING PAYLOAD","BYPASSING FIREWALL","TRIANG
 enum {
     /* station 0: operations */
     M_GLOBE, M_CITY, M_RADAR, M_LOG, M_MATRIX, M_PROG, M_BARS, M_TRACE, M_THERMAL, M_ORBIT, M_STORM,
+    M_ASM, M_JS, M_COBOL,
     /* station 1: lab / biometrics */
-    M_BODY, M_CLOUD, M_DNA, M_ECG, M_PRINT, M_TABLE, M_SPECTRO, M_MOLECULE,
+    M_CLOUD, M_DNA, M_ECG, M_PRINT, M_TABLE, M_SPECTRO, M_MOLECULE, M_FORTRAN, M_LISP,
     /* station 2: engineering */
     M_RING, M_NET, M_DIALS, M_SLIDERS, M_CHART, M_WAVE, M_HEX, M_CRACK, M_SONAR, M_DAMAGE, M_SEISMO,
+    M_PASCAL, M_DIFF,
     NMOD
 };
 
 /* which station (panel group) a panel belongs to: 0 operations, 1 lab, 2 engineering */
-static int ModStation(int m) { return m < M_BODY ? 0 : m < M_RING ? 1 : 2; }
+static int ModStation(int m) { return m < M_CLOUD ? 0 : m < M_RING ? 1 : 2; }
 
 typedef struct {
     const char *title[3];
@@ -287,7 +289,9 @@ static const ModInfo MI[NMOD] = {
     { { "THERMAL OVERLAY", "STRUCTURE SCAN // IR", "FLOOR PLAN // HEAT" },           1, 34, 14, 0.8, 3.6 },
     { { "GROUND TRACK", "FLIGHT DYNAMICS", "ORBITAL TRAJECTORY" },                   1, 40, 14, 1.3, 4.5 },
     { { "DOPPLER WEATHER", "SEVERE CELL TRACKING", "STORM RADAR" },                  1, 26, 14, 0.6, 2.5 },
-    { { "FULL BODY SCAN", "FOREIGN OBJECT TRACE", "SUBJECT IMAGING" },               1, 30, 12, 0.45, 6 },
+    { { "TARGETING SUBROUTINE", "FIRMWARE TRACE", "MACHINE CODE MONITOR" },          0, 40, 10, 0.6, 9 },
+    { { "TELEMETRY CLIENT", "UPLINK SCRIPT", "FEED AGGREGATOR" },                    0, 36, 10, 0.5, 9 },
+    { { "LEDGER BATCH RUN", "MAINFRAME JOB", "RECORDS PROCESSING" },                 0, 44, 12, 0.6, 9 },
     { { "PARTICLE CLUSTER ANALYSIS", "MOLECULAR DISPERSION", "SAMPLE TOPOGRAPHY" },  1, 26, 12, 0.6, 3 },
     { { "GENOME SEQUENCER", "DNA STRAND ANALYSIS", "HELIX RECONSTRUCTION" },         0, 22, 10, 0.25, 7 },
     { { "BIOMETRIC TELEMETRY", "VITAL SIGNS", "SUBJECT MONITOR" },                   0, 40, 10, 1.2, 9 },
@@ -295,6 +299,8 @@ static const ModInfo MI[NMOD] = {
     { { "DATA EXTRACTION", "RECORD QUERY", "SUBJECT INDEX" },                        0, 38, 8, 0.6, 9 },
     { { "SPECTRAL WATERFALL", "RF SPECTRUM", "HARMONIC ANALYSIS" },                  0, 30, 9, 0.7, 9 },
     { { "MOLECULAR MODEL", "PROTEIN FOLD ANALYSIS", "COMPOUND STRUCTURE" },          1, 26, 12, 0.6, 3 },
+    { { "TRAJECTORY SOLVER", "NUMERICAL KERNEL", "SIMULATION DECK" },                0, 40, 10, 0.6, 9 },
+    { { "INFERENCE ENGINE", "SYMBOLIC REASONER", "LISP LISTENER" },                  0, 36, 9, 0.5, 9 },
     { { "ACCELERATOR RING", "PARTICLE COLLIDER", "BEAM CONTAINMENT" },               1, 34, 13, 0.9, 4 },
     { { "NETWORK TOPOLOGY", "NODE MESH", "LINK ANALYSIS" },                          1, 28, 12, 0.6, 3.2 },
     { { "CORE PARAMETERS", "CONTAINMENT FIELDS", "REACTOR STATUS" },                 0, 26, 10, 0.5, 9 },
@@ -306,6 +312,8 @@ static const ModInfo MI[NMOD] = {
     { { "PASSIVE SONAR", "ACOUSTIC BEARING", "BROADBAND WATERFALL" },                1, 34, 12, 0.8, 4 },
     { { "DAMAGE CONTROL", "HULL INTEGRITY", "VESSEL SCHEMATIC" },                    0, 40, 10, 1.4, 6 },
     { { "SEISMIC ARRAY", "GROUND MOTION", "SEISMOGRAPH" },                           0, 34, 9, 1.0, 9 },
+    { { "SOURCE EDITOR", "CONTROL PROGRAM", "GUIDANCE MODULE" },                     0, 44, 12, 0.6, 6 },
+    { { "PATCH REVIEW", "FIRMWARE CHANGESET", "CODE REVIEW" },                       0, 44, 10, 0.6, 9 },
 };
 
 static const char *STATION_TITLE[3] = { "GLOBAL OPERATIONS GRID", "BIOMETRIC RESEARCH DIVISION", "ADVANCED SYSTEMS LABORATORY" };
@@ -342,6 +350,14 @@ static const char *STATION_TITLE[3] = { "GLOBAL OPERATIONS GRID", "BIOMETRIC RES
 
 typedef struct { double x, y, wait, temp, px[5], py[5]; int room, np, ip; } Heat;
 
+/* state for one code-scrolling panel (mods_code.h) */
+enum { CP_ASM, CP_JS, CP_COBOL, CP_F77, CP_LISP, CP_PAS, CP_DIFF, NCODEP };
+typedef struct {
+    double t, pos, acc, hold;
+    int src, line, chr, phase, n, sp, stk[8], reg[4];
+    unsigned seed;
+} CodeSt;
+
 typedef struct {
     int mod, title;
     RECT r;
@@ -353,6 +369,7 @@ typedef struct {
     int mini, active, station, monIdx;
     HFONT fS, fM, fL;
     int cwS, lhS, cwM, lhM, cwL, lhL;
+    double advS; /* exact advance of one small-font character (code panels line up columns with it) */
     HPEN pThG, pThM, pThA, pThH;
     unsigned rng;
     double t;
@@ -404,9 +421,8 @@ typedef struct {
     double cvx, cvy, rt[RTN][2], rtP, rtLen, ux, uy, uHdg;
     int rtn, unitId;
     unsigned cSeed;
-    /* body scan */
-    int brSubj, bdLoc, bdFound, bdTend;
-    double bdT, bdRot, bdBuild, bdSize, bdGhz, bdAng;
+    /* subject number shown on the vitals panel */
+    int brSubj;
     /* cloud */
     float clO[CLN][3];
     unsigned char clK[CLN];
@@ -483,6 +499,11 @@ typedef struct {
     float sm[SM_CH][SMN];
     int smI, smEv;
     double smAcc, smT, smNext, smMag, smDepth, smDist, smP[SM_CH], smS[SM_CH];
+    /* code panels */
+    CodeSt cd[NCODEP];
+    char cbLog[8][80];
+    int cbHead;
+    double cbRead, cbRej, cbNext;
 } Dash;
 
 #endif

@@ -25,7 +25,7 @@ static const Tmpl TP[] = {
 };
 #define NTP ((int)(sizeof TP / sizeof *TP))
 
-static const int HEROES[] = { M_GLOBE, M_BODY, M_RING, M_CLOUD, M_CITY, M_NET, M_RADAR, M_DNA,
+static const int HEROES[] = { M_GLOBE, M_RING, M_CLOUD, M_CITY, M_NET, M_RADAR, M_DNA,
                               M_TRACE, M_THERMAL, M_ORBIT, M_STORM, M_MOLECULE, M_SONAR };
 
 static int Portrait(Dash *d) { return (d->rc.bottom - d->rc.top) > (d->rc.right - d->rc.left) * 1.05; }
@@ -192,6 +192,14 @@ static void DashInit(Dash *d, RECT rc, int mini, unsigned seed, HDC ref)
     d->fM = MkFont(m, 0);
     d->fL = MkFont(l, 1);
     Measure(ref, d->fS, &d->cwS, &d->lhS);
+    {
+        static const char M40[] = "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM";
+        SIZE sz;
+        HGDIOBJ o = SelectObject(ref, d->fS);
+        GetTextExtentPoint32A(ref, M40, 40, &sz);
+        SelectObject(ref, o);
+        d->advS = sz.cx > 0 ? sz.cx / 40.0 : d->cwS;
+    }
     Measure(ref, d->fM, &d->cwM, &d->lhM);
     Measure(ref, d->fL, &d->cwL, &d->lhL);
     {
@@ -229,8 +237,8 @@ static void DashInit(Dash *d, RECT rc, int mini, unsigned seed, HDC ref)
     d->cSeed = Rnd(&d->rng);
     CityRoute(d);
     d->cvx = d->rt[0][0]; d->cvy = d->rt[0][1];
-    d->bdLoc = -1;
-    NewBodyCycle(d);
+    d->brSubj = Ri(&d->rng, 9000) + 1000;
+    InitCode(d);
     InitCloud(d);
     InitDna(d);
     d->dnaMatch = 90;
@@ -283,7 +291,7 @@ static void DashUpdate(Dash *d, double dt)
     UpdateProg(d, sdt);
     UpdateMatrix(d, sdt);
     UpdateCity(d, sdt);
-    UpdateBody(d, sdt);
+    UpdateCode(d, sdt);
     UpdateCloud(d, sdt);
     UpdateEcg(d, sdt);
     UpdatePrint(d, sdt);
@@ -393,7 +401,7 @@ static void ModTag(Dash *d, int m, char *b, int n)
     case M_LOG: _snprintf(b, n, "PID %05d", 1000 + (d->hdrNode * 337) % 9000); break;
     case M_HEX: _snprintf(b, n, "0x%04X", d->hexAddr); break;
     case M_BARS: _snprintf(b, n, "GB/S"); break;
-    case M_BODY: _snprintf(b, n, "SUBJ %04d", d->brSubj); break;
+    case M_ASM: case M_JS: case M_COBOL: case M_FORTRAN: case M_LISP: case M_PASCAL: case M_DIFF: CodeTag(d, m, b, n); break;
     case M_ECG: _snprintf(b, n, "BED %02d", 1 + d->brSubj % 12); break;
     case M_PRINT: _snprintf(b, n, "AFIS-%d", 2 + d->hdrNode % 7); break;
     case M_TABLE: _snprintf(b, n, "%d ROWS", 18000 + d->tbTop * 37); break;
@@ -422,7 +430,13 @@ static void DrawMod(HDC h, Dash *d, int m, RECT in)
     case M_MATRIX: DrawMatrix(h, d, in); break;
     case M_PROG: DrawProgress(h, d, in); break;
     case M_BARS: DrawBars(h, d, in); break;
-    case M_BODY: DrawBody(h, d, in); break;
+    case M_ASM: DrawAsm(h, d, in); break;
+    case M_JS: DrawJs(h, d, in); break;
+    case M_COBOL: DrawCobol(h, d, in); break;
+    case M_FORTRAN: DrawFortran(h, d, in); break;
+    case M_LISP: DrawLisp(h, d, in); break;
+    case M_PASCAL: DrawPascal(h, d, in); break;
+    case M_DIFF: DrawDiff(h, d, in); break;
     case M_CLOUD: DrawCloud(h, d, in); break;
     case M_DNA: DrawDna(h, d, in); break;
     case M_ECG: DrawEcg(h, d, in); break;

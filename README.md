@@ -8,7 +8,7 @@ Both are small, self-contained `.scr` files (no installer, no dependencies), bui
 
 ## Ops Console
 
-A modern blue "command center": wireframe globe that zooms in on random targets, city pursuit map, phone call trace, thermal floor plan, orbital ground track, weather radar, full-body implant scan, molecule model, DNA helix, vital signs, fingerprint matching, accelerator ring, code cracker, sonar, damage control, seismograph, network graph, gauges, charts, logs and more.
+A modern blue "command center": wireframe globe that zooms in on random targets, city pursuit map, phone call trace, thermal floor plan, orbital ground track, weather radar, molecule model, code scrolling past in 6502 assembly, JavaScript, COBOL, Fortran, Lisp, Pascal and C, DNA helix, vital signs, fingerprint matching, accelerator ring, code cracker, sonar, damage control, seismograph, network graph, gauges, charts, logs and more.
 
 ![Ops Console on three monitors, 45 seconds apart](screenshots/ops-console-3-monitors.png)
 
