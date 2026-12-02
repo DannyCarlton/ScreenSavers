@@ -28,7 +28,8 @@ $(OUT)/OpsConsole.scr: $(wildcard ops-console/*.c ops-console/*.h) $(OUT)/ops-re
 $(OUT)/qterm-res.o: qterm/qterm.rc qterm/qresource.h qterm/qterm.manifest | $(OUT)
 	$(WINDRES) -I qterm qterm/qterm.rc -O coff -o $@
 
-$(OUT)/QTerm.scr: $(wildcard qterm/*.c qterm/*.h) $(OUT)/qterm-res.o
+# QTerm draws the Ops Console panels, so it also depends on ops-console/*.h
+$(OUT)/QTerm.scr: $(wildcard qterm/*.c qterm/*.h ops-console/*.h) $(OUT)/qterm-res.o
 	$(CC) $(CFLAGS) -o $@ qterm/qterm.c $(OUT)/qterm-res.o $(LIBS)
 
 WASMCC    = clang
@@ -40,7 +41,7 @@ web: docs/ops.wasm docs/qterm.wasm
 docs/ops.wasm: web/ops_web.c web/gdiweb.h $(wildcard ops-console/*.c ops-console/*.h)
 	$(WASMCC) $(WASMFLAGS) -o $@ web/ops_web.c -lm
 
-docs/qterm.wasm: web/qterm_web.c web/gdiweb.h $(wildcard qterm/*.c qterm/*.h)
+docs/qterm.wasm: web/qterm_web.c web/gdiweb.h $(wildcard qterm/*.c qterm/*.h ops-console/*.h)
 	$(WASMCC) $(WASMFLAGS) -o $@ web/qterm_web.c -lm
 
 checksums: all
