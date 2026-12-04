@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+
+<screensaver name="opsconsole" _label="Ops Console">
+
+  <command arg="--root"/>
+
+  <select id="theme">
+    <option id="blue"  _label="Blue (classic)"/>
+    <option id="green" _label="Green (terminal)" arg-set="--theme green"/>
+    <option id="amber" _label="Amber (vintage)"  arg-set="--theme amber"/>
+    <option id="red"   _label="Red (alert)"      arg-set="--theme red"/>
+  </select>
+
+  <select id="speed">
+    <option id="normal" _label="Normal speed"/>
+    <option id="slow"   _label="Slow"  arg-set="--speed slow"/>
+    <option id="fast"   _label="Fast"  arg-set="--speed fast"/>
+  </select>
+
+  <boolean id="allmon" _label="Panels on every monitor" arg-unset="--primary-only"/>
+
+  <_description>
+A movie-style command center. Each monitor shows its own group of animated panels
+(operations, lab, engineering): globe, pursuit map, radar, DNA, vital signs, sonar,
+code listings and more. Layouts rearrange every 25-40 seconds and no panel appears
+on two monitors at once. Everything shown is randomly generated and means nothing.
+
+https://github.com/DannyCarlton/ScreenSavers
+  </_description>
+</screensaver>

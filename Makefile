@@ -5,6 +5,10 @@
 #
 # Output goes to build/.  "make checksums" also writes build/SHA256SUMS.txt.
 #
+# "make linux" builds the Linux (X11 / XScreenSaver) versions into build/linux/; run it on Linux.
+#   Needs:  sudo apt install gcc make pkg-config libx11-dev libxrandr-dev libxinerama-dev libcairo2-dev
+#   "make linux-dist" also packs them with their XScreenSaver settings files and install.sh.
+#
 # "make web" rebuilds the browser version (docs/ops.wasm, docs/qterm.wasm) from the same C source.
 #   Needs clang with WebAssembly support:  sudo apt install clang lld wasi-libc libclang-rt-18-dev-wasm32
 
@@ -44,10 +48,36 @@ docs/ops.wasm: web/ops_web.c web/gdiweb.h $(wildcard ops-console/*.c ops-console
 docs/qterm.wasm: web/qterm_web.c web/gdiweb.h $(wildcard qterm/*.c qterm/*.h ops-console/*.h)
 	$(WASMCC) $(WASMFLAGS) -o $@ web/qterm_web.c -lm
 
+LINUXCC    = gcc
+LINUXFLAGS = -O2 -Wall -Wno-unused-function -Ilinux $(shell pkg-config --cflags cairo)
+LINUXLIBS  = $(shell pkg-config --libs cairo x11 xrandr xinerama) -lm
+LINUXOUT   = $(OUT)/linux
+LINUXPKG   = ScreenSavers-linux-$(shell uname -m)
+
+linux: $(LINUXOUT)/opsconsole $(LINUXOUT)/qterm
+
+$(LINUXOUT):
+	mkdir -p $(LINUXOUT)
+
+$(LINUXOUT)/opsconsole: linux/opsconsole_x11.c linux/gdilinux.h linux/xhost.h $(wildcard ops-console/*.c ops-console/*.h) | $(LINUXOUT)
+	$(LINUXCC) $(LINUXFLAGS) -o $@ linux/opsconsole_x11.c $(LINUXLIBS)
+
+# QTerm draws the Ops Console panels, so it also depends on ops-console/*.h
+$(LINUXOUT)/qterm: linux/qterm_x11.c linux/gdilinux.h linux/xhost.h $(wildcard qterm/*.c qterm/*.h ops-console/*.h) | $(LINUXOUT)
+	$(LINUXCC) $(LINUXFLAGS) -o $@ linux/qterm_x11.c $(LINUXLIBS)
+
+linux-dist: linux
+	rm -rf $(LINUXOUT)/$(LINUXPKG)
+	mkdir -p $(LINUXOUT)/$(LINUXPKG)
+	cp $(LINUXOUT)/opsconsole $(LINUXOUT)/qterm linux/opsconsole.xml linux/qterm.xml linux/install.sh linux/README.md LICENSE $(LINUXOUT)/$(LINUXPKG)/
+	strip $(LINUXOUT)/$(LINUXPKG)/opsconsole $(LINUXOUT)/$(LINUXPKG)/qterm
+	chmod 755 $(LINUXOUT)/$(LINUXPKG)/install.sh
+	tar -C $(LINUXOUT) -czf $(OUT)/$(LINUXPKG).tar.gz $(LINUXPKG)
+
 checksums: all
 	cd $(OUT) && sha256sum OpsConsole.scr QTerm.scr > SHA256SUMS.txt
 
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all web checksums clean
+.PHONY: all web linux linux-dist checksums clean

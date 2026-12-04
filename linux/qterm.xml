@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+
+<screensaver name="qterm" _label="QTerm Workstation">
+
+  <command arg="--root"/>
+
+  <select id="tube">
+    <option id="green"     _label="Green phosphor"/>
+    <option id="amber"     _label="Amber phosphor"        arg-set="--tube amber"/>
+    <option id="white"     _label="White phosphor"        arg-set="--tube white"/>
+    <option id="alternate" _label="Green / amber by monitor" arg-set="--tube alternate"/>
+    <option id="random"    _label="Random each time"      arg-set="--tube random"/>
+  </select>
+
+  <select id="speed">
+    <option id="normal" _label="Normal speed"/>
+    <option id="slow"   _label="Slow"  arg-set="--speed slow"/>
+    <option id="fast"   _label="Fast"  arg-set="--speed fast"/>
+  </select>
+
+  <select id="brightness">
+    <option id="b100" _label="Full brightness"/>
+    <option id="b75"  _label="75% brightness" arg-set="--brightness 75"/>
+    <option id="b50"  _label="50% brightness" arg-set="--brightness 50"/>
+  </select>
+
+  <boolean id="glow"   _label="Glow around letters"          arg-unset="--no-glow"/>
+  <boolean id="scan"   _label="Scan lines"                   arg-unset="--no-scanlines"/>
+  <boolean id="night"  _label="Dim between 10 PM and 6 AM"   arg-unset="--no-night-dim"/>
+  <boolean id="allmon" _label="Panels on every monitor"      arg-unset="--primary-only"/>
+
+  <_description>
+The Ops Console panels as a 1980s monochrome terminal would have shown them:
+low-resolution Hercules-style graphics, the IBM 8x8 character set, green, amber
+or white phosphor with glow, afterglow and scan lines. Layouts are erased and
+redrawn every 25-40 seconds. Everything shown is randomly generated.
+
+https://github.com/DannyCarlton/ScreenSavers
+  </_description>
+</screensaver>

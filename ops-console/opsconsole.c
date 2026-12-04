@@ -18,7 +18,7 @@
 #include "mods_code.h"
 #include "layout.h"
 
-#if !defined(SHIM) && !defined(WEBGDI)
+#if !defined(SHIM) && !defined(WEBGDI) && !defined(LINUXGDI)
 #include "resource.h"
 
 /* ------------------------------------------------------------------ settings */
@@ -300,4 +300,4 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show)
     DialogBoxParamA(hi, MAKEINTRESOURCEA(IDD_CONFIG), arg ? arg : GetForegroundWindow(), ConfigProc, 0);
     return 0;
 }
-#endif /* SHIM */
+#endif /* SHIM, WEBGDI, LINUXGDI */

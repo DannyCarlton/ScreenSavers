@@ -21,6 +21,8 @@
 #define WIN32_LEAN_AND_MEAN
 #if defined(WEBGDI)
 #include "gdiweb.h"
+#elif defined(LINUXGDI)
+#include "gdilinux.h"
 #else
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0501
@@ -122,7 +124,7 @@ static void ScreenNight(Screen *s, int night)
     PhosPalette(&s->p, s->tube, s->bright * (night ? NIGHT_FACTOR : 1.0));
 }
 
-#if !defined(SHIM) && !defined(WEBGDI)
+#if !defined(SHIM) && !defined(WEBGDI) && !defined(LINUXGDI)
 #include "qresource.h"
 
 static const char *REGKEY = "Software\\QTermScreensaver";
@@ -445,4 +447,4 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR cmd, int show)
     DialogBoxParamA(hi, MAKEINTRESOURCEA(IDD_CONFIG), arg ? arg : GetForegroundWindow(), ConfigProc, 0);
     return 0;
 }
-#endif /* SHIM, WEBGDI */
+#endif /* SHIM, WEBGDI, LINUXGDI */

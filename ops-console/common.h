@@ -5,6 +5,8 @@
 #define WIN32_LEAN_AND_MEAN
 #if defined(WEBGDI)
 #include "gdiweb.h"   /* browser build: web/gdiweb.h */
+#elif defined(LINUXGDI)
+#include "gdilinux.h"  /* Linux build: linux/gdilinux.h */
 #elif defined(SHIM)
 #include "test/gdishim.h"
 #else
